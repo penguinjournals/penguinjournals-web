@@ -1,0 +1,1612 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#ffe4f1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Unicornio Kawaii</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    overflow: hidden; overscroll-behavior: none;
+    background: #ffe4f1;
+    touch-action: none;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body { position: fixed; inset: 0; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; outline: none; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Juego del unicornio: toca la pantalla o pulsa espacio para saltar"></canvas>
+<script>
+(() => {
+'use strict';
+
+/* =========================================================
+   CONFIGURACIÓN DE NIVELES
+   Para añadir un nivel: añade un objeto a LEVELS. "palette" elige
+   cómo se pinta el unicornio (ver PALETTES) y "abilities" es una
+   lista de funciones especiales (p. ej. 'doubleJump') que el
+   bucle de juego puede consultar con hasAbility().
+   ========================================================= */
+const PALETTES = {
+  // Nivel 1: el unicornio aún no tiene color
+  bw: {
+    body: '#ffffff', line: '#2b2b2b', mane: ['#4a4a4a', '#7a7a7a', '#a8a8a8', '#cfcfcf'],
+    horn: '#e2e2e2', hornStripe: '#9a9a9a', hoof: '#3c3c3c', blush: '#d6d6d6', eye: '#1f1f1f'
+  },
+  // Nivel 2: el cuerno ya lanza rayos
+  bwRays: {
+    body: '#ffffff', line: '#2b2b2b', mane: ['#4a4a4a', '#7a7a7a', '#a8a8a8', '#cfcfcf'],
+    horn: '#ffe27a', hornStripe: '#f2a93b', hoof: '#3c3c3c', blush: '#d6d6d6', eye: '#1f1f1f', hornGlow: true
+  },
+  // Nivel 3: el cuerno se ha vuelto negro
+  bwBlackHorn: {
+    body: '#ffffff', line: '#2b2b2b', mane: ['#4a4a4a', '#7a7a7a', '#a8a8a8', '#cfcfcf'],
+    horn: '#2b2b2b', hornStripe: '#6e6e6e', hoof: '#3c3c3c', blush: '#d6d6d6', eye: '#1f1f1f'
+  },
+  // Al resolver la torre: cuerno de arcoíris
+  bwRainbowHorn: {
+    body: '#ffffff', line: '#2b2b2b', mane: ['#4a4a4a', '#7a7a7a', '#a8a8a8', '#cfcfcf'],
+    horn: 'rainbow', hornStripe: '#ffffff', hoof: '#3c3c3c', blush: '#d6d6d6', eye: '#1f1f1f', hornGlow: true
+  },
+  // Nivel 5 superado: arcoíris purpurino (crin y cola de colores + purpurina)
+  rainbowGlitter: {
+    body: '#ffffff', line: '#6b4a6b', mane: ['#ff8fb8', '#ffb86b', '#ffe066', '#8fdca0', '#82c4ff', '#b79bff'],
+    horn: 'rainbow', hornStripe: '#ffffff', hoof: '#c9a8ff', blush: '#ffb3cf', eye: '#3d2440', hornGlow: true, glitter: true
+  },
+  // Final: ¡con alas!
+  rainbowWings: {
+    body: '#ffffff', line: '#6b4a6b', mane: ['#ff8fb8', '#ffb86b', '#ffe066', '#8fdca0', '#82c4ff', '#b79bff'],
+    horn: 'rainbow', hornStripe: '#ffffff', hoof: '#c9a8ff', blush: '#ffb3cf', eye: '#3d2440', hornGlow: true, glitter: true, wings: true
+  },
+  // Preparado para niveles futuros
+  rainbow: {
+    body: '#ffffff', line: '#6b4a6b', mane: ['#ff9ec7', '#ffc98b', '#fff19a', '#a8e6b8', '#9fd3ff', '#c9a8ff'],
+    horn: '#ffe08a', hornStripe: '#f5b94d', hoof: '#c9a8ff', blush: '#ffb3cf', eye: '#3d2440'
+  }
+};
+
+const LEVELS = [
+  {
+    id: 1,
+    title: 'Nivel 1',
+    goalText: '¡Salta 10 sirenas!',
+    goal: 10,
+    obstacle: 'mermaid',
+    palette: 'bw',
+    abilities: [],            // futuro: ['doubleJump'], ['shield'], ...
+    startSpeed: 280,          // unidades de mundo por segundo
+    speedPerPoint: 14,
+    maxSpeed: 430,
+    gapMin: 360, gapMax: 640, // distancia entre sirenas
+    mode: 'jump',             // jump: saltar sirenas · shoot: eliminarlas con rayos
+    intro: ['Toca la pantalla o pulsa espacio para saltar'],
+    reward: ['¡Has ganado RAYOS en tu cuerno! ⚡']
+  },
+  {
+    id: 2,
+    title: 'Nivel 2',
+    goalText: '¡Elimina 15 sirenas!',
+    goal: 15,
+    obstacle: 'mermaid',
+    palette: 'bwRays',        // sigue en blanco y negro, pero con cuerno mágico
+    abilities: ['hornRays'],
+    mode: 'shoot',
+    lives: 3,
+    startSpeed: 230,
+    speedPerPoint: 6,
+    maxSpeed: 320,
+    spawnStart: 1.9, spawnMin: 0.9,   // segundos entre sirenas (va bajando)
+    intro: ['Toca una sirena con el dedo y tu cuerno', 'le lanzará un rayo ⚡ ¡Que no te toquen!'],
+    reward: ['¡Oh! Tu cuerno se ha vuelto NEGRO 🖤', 'Resuelve la torre para darle color']
+  },
+  {
+    id: 3,
+    title: 'Nivel 3',
+    goalText: '¡Mueve la torre!',
+    palette: 'bwBlackHorn',
+    winPalette: 'bwRainbowHorn',  // al ganar, el cuerno pasa a ser de arcoíris
+    abilities: ['hornRays'],
+    mode: 'hanoi',
+    discs: 4,                     // nº de discos (3 = fácil, 4 = normal, 5 = difícil)
+    startSpeed: 0, speedPerPoint: 0, maxSpeed: 0,
+    intro: ['Lleva toda la torre al palo de la estrella ⭐', 'Toca un palo para coger el disco de arriba', 'y otro palo para dejarlo. ¡Nunca uno grande', 'encima de uno pequeño!'],
+    reward: ['¡La torre es de colores y tu cuerno', 'ahora es de ARCOÍRIS! 🌈']
+  },
+  {
+    id: 4,
+    title: 'Nivel 4',
+    goalText: '¡Descubre la palabra secreta!',
+    palette: 'bwRainbowHorn',
+    abilities: ['hornRays'],
+    mode: 'grid',
+    word: 'BRILLI',
+    tables: [2, 5, 3, 10, 4, 6],   // tabla de multiplicar de cada letra (una por cuadrícula)
+    startSpeed: 0, speedPerPoint: 0, maxSpeed: 0,
+    intro: ['Toca los números de la tabla que te pida', 'y aparecerá una letra escondida 🔤', '¡Junta todas las letras!'],
+    reward: ['¡Has conseguido la CARTA BRILLI! 🃏✨', 'Pronto podrás lanzarla para alegrar', 'a la gente gris y triste']
+  },
+  {
+    id: 5,
+    title: 'Nivel 5',
+    goalText: '¡Ayuda a la capibara!',
+    palette: 'bwRainbowHorn',
+    winPalette: 'rainbowGlitter',
+    abilities: ['hornRays'],
+    mode: 'capy',
+    // velocidad del masaje (en "unidades de capibara" por segundo; la tripa mide 36 de radio):
+    // < slow = lento, > fast = demasiado rápido. Una vuelta por segundo cerca del borde ≈ 160.
+    slow: 70, fast: 280,
+    fillTime: 5,                 // segundos de masaje para que salga la caca
+    startSpeed: 0, speedPerPoint: 0, maxSpeed: 0,
+    intro: ['La capibara necesita hacer caca 💩', 'Hazle masaje en la tripa con el dedo,', 'dando vueltas como la estrellita ⭐', '¡Ni muy lento ni muy rápido!'],
+    reward: ['¡Caca de ARCOÍRIS! 🌈', 'Tu unicornio ha ganado el', 'ARCOÍRIS PURPURINO ✨']
+  },
+  {
+    id: 6,
+    title: 'Nivel 6',
+    goalText: '¡Vuela hasta el arcoíris!',
+    palette: 'rainbowGlitter',
+    winPalette: 'rainbowWings',  // al pasar los tres arcoíris: ¡alas!
+    abilities: ['hornRays'],
+    mode: 'sling',
+    rounds: [3, 2, 1],           // nº de arcos de cada arcoíris (menos arcos = diana más fina)
+    final: true,                 // último nivel: después viene la escena del súper ganador
+    startSpeed: 0, speedPerPoint: 0, maxSpeed: 0,
+    intro: ['Arrastra el dedo hacia atrás para', 'cargar el tirachinas y suéltalo 🎯', '¡Haz que el unicornio toque el arcoíris!'],
+    reward: ['¡Has ganado ALAS! ✨']
+  }
+];
+
+// Letras de 6×6 que se esconden en las cuadrículas del nivel 4 (# = casilla de la tabla)
+const GRID_N = 6;
+const LETTERS = {
+  B: ['#####.', '#....#', '#####.', '#....#', '#....#', '#####.'],
+  R: ['#####.', '#....#', '#....#', '#####.', '#...#.', '#....#'],
+  I: ['.####.', '..##..', '..##..', '..##..', '..##..', '.####.'],
+  L: ['##....', '##....', '##....', '##....', '##....', '######']
+};
+
+/* =========================================================
+   CANVAS Y ESCALADO (vertical y horizontal)
+   ========================================================= */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const MIN_W = 520, MIN_H = 300;   // mundo visible mínimo
+let W = MIN_W, H = MIN_H, scale = 1, dpr = 1, groundY = 230;
+
+function resize() {
+  const cssW = window.innerWidth, cssH = window.innerHeight;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  const minW = cssH > cssW ? 420 : MIN_W;   // en vertical, personajes más grandes
+  scale = Math.min(cssW / minW, cssH / MIN_H);
+  W = cssW / scale;
+  H = cssH / scale;
+  groundY = Math.min(H - 70, Math.max(H * 0.62, 230));
+  if (player) player.groundSnap();
+  buildScenery();
+}
+
+/* =========================================================
+   ESTADO
+   ========================================================= */
+const GRAVITY = 2200, JUMP_V = 800;
+const COYOTE = 0.08, JUMP_BUFFER = 0.14;
+const SAVE_KEY = 'unicornKawaii.level';
+let levelIndex = 0;
+try { levelIndex = Math.min(LEVELS.length - 1, Math.max(0, parseInt(localStorage.getItem(SAVE_KEY) || '0', 10) || 0)); } catch (e) {}
+let level = LEVELS[levelIndex];
+let lives = 0, invuln = 0, spawnTimer = 0, rays = [];
+function saveProgress(i) { try { localStorage.setItem(SAVE_KEY, String(i)); } catch (e) {} }
+let state = 'title';        // title | playing | dead | win
+let stateTime = 0;
+let speed = 0, score = 0, distToSpawn = 0, worldX = 0;
+let obstacles = [], particles = [], floaters = [];
+let clouds = [], stars = [], flowers = [];
+let player = null;
+let shake = 0;
+
+const hasAbility = (name) => level.abilities.includes(name);
+
+class Unicorn {
+  constructor() { this.x = 95; this.y = groundY; this.vy = 0; this.onGround = true; this.coyote = 0; this.buffer = 0; this.anim = 0; }
+  groundSnap() { if (this.onGround) this.y = groundY; }
+  get hitbox() { return { x: this.x - 16, y: this.y - 64, w: 40, h: 58 }; }
+  jump() {
+    if (this.onGround || this.coyote > 0) {
+      this.vy = -JUMP_V; this.onGround = false; this.coyote = 0; this.buffer = 0;
+      for (let i = 0; i < 6; i++) spawnSparkle(this.x - 10 + Math.random() * 20, this.y - 4, '#ffffff');
+      return true;
+    }
+    this.buffer = JUMP_BUFFER;
+    return false;
+  }
+  update(dt) {
+    this.anim += dt * (speed / 280);
+    if (!this.onGround) {
+      this.vy += GRAVITY * dt;
+      this.y += this.vy * dt;
+      this.coyote -= dt;
+      if (this.y >= groundY) {
+        this.y = groundY; this.vy = 0; this.onGround = true;
+        if (this.buffer > 0) this.jump();
+      }
+    }
+    this.buffer -= dt;
+  }
+}
+
+class Mermaid {
+  constructor(x) {
+    this.x = x;
+    this.s = 0.88 + Math.random() * 0.22;
+    this.t = Math.random() * 10;
+    const tails = [['#9fe3d9', '#6cc7bb'], ['#c9b3ff', '#a58cf0'], ['#ffb7d5', '#f28bb6'], ['#a9d8ff', '#76b6ef']];
+    const hairs = ['#ffcf8a', '#ff9cbf', '#b48cff', '#8fd0ff', '#ffe27a'];
+    this.tail = tails[(Math.random() * tails.length) | 0];
+    this.hair = hairs[(Math.random() * hairs.length) | 0];
+    this.counted = false;
+  }
+  get hitbox() { const s = this.s; return { x: this.x - 9 * s, y: groundY - 72 * s, w: 24 * s, h: 72 * s }; }
+}
+
+function overlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function resetLevel() {
+  level = LEVELS[levelIndex];
+  speed = level.startSpeed;
+  score = 0; worldX = 0;
+  obstacles = []; particles = []; floaters = []; rays = [];
+  distToSpawn = W * 0.55;
+  lives = level.lives || 0; invuln = 0;
+  spawnTimer = 0.8;
+  player = new Unicorn();
+  if (level.mode === 'hanoi') initHanoi();
+  if (level.mode === 'grid') { lettersDone = 0; newGrid(); }
+  if (level.mode === 'capy') initCapy();
+  if (level.mode === 'sling') initSling();
+  setState('playing');
+}
+
+/* ---------- Cuadrículas de tablas de multiplicar (nivel 4) ---------- */
+let grid = [], lettersDone = 0, revealT = -1;
+const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+function currentTable() { return level.tables[lettersDone % level.tables.length]; }
+
+function newGrid() {
+  const N = currentTable(), pat = LETTERS[level.word[lettersDone]];
+  grid = [];
+  for (let r = 0; r < GRID_N; r++) for (let c = 0; c < GRID_N; c++) {
+    const inLetter = pat[r][c] === '#';
+    let n;
+    if (inLetter) n = N * randInt(1, 10);
+    else do { n = randInt(1, N * 10); } while (n % N === 0);
+    grid.push({ r, c, n, inLetter, marked: false, flash: 0, pop: 0 });
+  }
+  revealT = -1;
+}
+
+function gridLayout() {
+  const portrait = H - groundY > 220;
+  const left = portrait ? 10 : 170, right = W - 10;
+  const top = portrait ? groundY + 14 : 62, bottom = H - 10;
+  const cell = Math.min((right - left) / GRID_N, (bottom - top) / GRID_N);
+  const size = cell * GRID_N;
+  return { cell, x0: left + (right - left - size) / 2, y0: top + (bottom - top - size) / 2, size };
+}
+
+function gridTap(x, y) {
+  if (revealT >= 0) return;                       // está enseñando la letra
+  const G = gridLayout();
+  const c = Math.floor((x - G.x0) / G.cell), r = Math.floor((y - G.y0) / G.cell);
+  if (c < 0 || r < 0 || c >= GRID_N || r >= GRID_N) return;
+  const cell = grid[r * GRID_N + c];
+  if (cell.marked) return;
+  const cx = G.x0 + (c + 0.5) * G.cell, cy = G.y0 + (r + 0.5) * G.cell;
+  if (!cell.inLetter) {
+    cell.flash = 0.5;
+    floaters.push({ x: Math.min(W - 130, Math.max(130, cx)), y: cy - G.cell * 0.6, t: 0, text: `¡${cell.n} no es de la tabla del ${currentTable()}!` });
+    try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
+    return;
+  }
+  cell.marked = true; cell.pop = 0.25;
+  for (let i = 0; i < 5; i++) spawnSparkle(cx - 8 + Math.random() * 16, cy, '#ffe27a');
+  if (grid.every(g => !g.inLetter || g.marked)) {
+    revealT = 0; lettersDone++;
+    burstAt(G.x0 + G.size / 2, G.y0 + G.size / 2, 24);
+  }
+}
+
+function burstAt(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 180;
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, life: 0.9, max: 0.9, color: RAINBOW[i % RAINBOW.length], r: 3 + Math.random() * 4, star: true, rot: a });
+  }
+}
+
+function updateGrid(dt) {
+  for (const g of grid) { if (g.flash > 0) g.flash -= dt; if (g.pop > 0) g.pop -= dt; }
+  if (revealT >= 0) {
+    revealT += dt;
+    if (revealT > 1.4) {
+      if (lettersDone >= level.word.length) win();
+      else newGrid();
+    }
+  }
+}
+
+/* ---------- Capibara (nivel 5) ---------- */
+// rubDist: distancia que ha recorrido el dedo sobre la tripa desde el último fotograma
+let capy = null, rubDist = 0, drag = null;
+function initCapy() {
+  capy = { ema: 0, progress: 0, tSlow: 0, tGood: 0, tFast: 0, result: null, resultT: 0, guide: 0, poopY: 0, mood: 'idle' };
+  rubDist = 0;
+}
+
+function capyLayout() {
+  const portrait = H - groundY > 220;
+  if (portrait) {
+    const baseY = H - 34, s = Math.min(1.8, Math.max(0.9, (baseY - groundY - 95) / 175));
+    return { cx: W * 0.45, baseY, s, gaugeY: groundY + 18, portrait };
+  }
+  const s = Math.min(1.05, (groundY - 80) / 175);
+  return { cx: 170 + (W - 170) * 0.45, baseY: groundY, s, gaugeY: 64, portrait };
+}
+function bellyCenter() { const C = capyLayout(); return { x: C.cx, y: C.baseY - 45 * C.s, r: 36 * C.s }; }
+function inBelly(p) { const C = capyLayout(), b = bellyCenter(); return Math.abs(p.x - b.x) < 70 * C.s && p.y > C.baseY - 120 * C.s && p.y < C.baseY + 10; }
+function capyZone(v) { return v < level.slow ? 'slow' : v > level.fast ? 'fast' : 'good'; }
+
+function updateCapy(dt) {
+  const c = capy;
+  c.guide += dt * Math.PI * 2 / 1.1;      // la estrellita da una vuelta cada 1,1 s (ritmo ideal)
+  if (c.result) {
+    c.resultT += dt;
+    if (c.result === 'rainbow' && Math.random() < dt * 14) {
+      const C = capyLayout();
+      spawnSparkle(C.cx + 80 * C.s + (Math.random() - 0.5) * 40, C.baseY - 30 * C.s, RAINBOW[(Math.random() * RAINBOW.length) | 0]);
+    }
+    if (c.resultT > 1.8) {
+      if (c.result === 'rainbow') win();
+      else setState('dead');
+    }
+    return;
+  }
+  const inst = rubDist / Math.max(dt, 1e-3);
+  rubDist = 0;
+  c.ema += (inst - c.ema) * Math.min(1, dt * 5);
+  const rubbing = c.ema > 40;
+  c.mood = rubbing ? capyZone(c.ema) : 'idle';
+  if (rubbing) {
+    c.progress = Math.min(1, c.progress + dt / level.fillTime);
+    if (c.mood === 'slow') c.tSlow += dt; else if (c.mood === 'fast') c.tFast += dt; else c.tGood += dt;
+    if (c.progress >= 1) {
+      const tot = c.tSlow + c.tGood + c.tFast;
+      c.result = c.tGood >= tot * 0.5 ? 'rainbow' : (c.tFast > c.tSlow ? 'boom' : 'brown');
+      c.resultT = 0; c.poopY = 0;
+      const C = capyLayout();
+      if (c.result === 'boom') {
+        shake = 10;
+        try { navigator.vibrate && navigator.vibrate([60, 40, 90]); } catch (e) {}
+        for (let i = 0; i < 40; i++) {
+          const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 260;
+          particles.push({ x: C.cx + 70 * C.s, y: C.baseY - 30 * C.s, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, life: 1.4, max: 1.4,
+            color: ['#8b5a2b', '#6e4520', '#a0703a'][i % 3], r: 4 + Math.random() * 6, blob: true });
+        }
+      } else if (c.result === 'rainbow') {
+        burstAt(C.cx + 80 * C.s, C.baseY - 40 * C.s, 30);
+      }
+    }
+  }
+}
+
+/* ---------- Tirachinas (nivel 6) ---------- */
+const SLING_G = 900, MAX_PULL = 95, POWER = 10;   // velocidad de salida = tirón × POWER
+let sling = null;
+function initSling() { sling = { round: 0, tries: 0, aim: null, fly: null, hit: false, doneT: -1, missT: -1 }; placeUnicornInSling(); }
+function slingPouch() { return { x: 140, y: groundY - 115 }; }
+// el unicornio se dibuja con el origen en las patas; su "centro" está unos 45 más arriba
+function placeUnicornInSling(pull) {
+  const P = slingPouch(), px = pull ? pull.x : 0, py = pull ? pull.y : 0;
+  player.x = P.x + px - 5; player.y = P.y + py + 40; player.vy = 0;
+  player.onGround = !pull; player.anim = 0;
+}
+function unicornCenter() { return { x: player.x + 5, y: player.y - 45 }; }
+
+// arcoíris de la ronda actual: semicírculo con centro (x, y), radio exterior R y n arcos
+function rainbowTarget() {
+  const i = sling.round, n = level.rounds[i], portrait = H - groundY > 220;
+  const sx = slingPouch().x, room = W - sx - 90;
+  const x = sx + room * [0.5, 0.75, 0.95][i];
+  const y = portrait ? groundY - 130 - i * 90 : groundY - 45 - i * 32;
+  const R = 72, t = 15;
+  return { x, y, R, n, t, rIn: R - n * t };
+}
+function pullVector(p) {
+  let dx = p.x - sling.aim.x, dy = p.y - sling.aim.y;
+  const L = Math.hypot(dx, dy);
+  if (L > MAX_PULL) { dx *= MAX_PULL / L; dy *= MAX_PULL / L; }
+  // que el unicornio no se meta dentro del suelo al tensar
+  const P = slingPouch(); dy = Math.min(dy, groundY + 6 - (P.y + 40));
+  return { x: dx, y: dy };
+}
+function slingPress(p) {
+  if (sling.fly || sling.doneT >= 0) return;
+  sling.aim = { x: p.x, y: p.y, pull: { x: 0, y: 0 } };
+}
+function onDragMove(p) {
+  if (level.mode !== 'sling' || !sling || !sling.aim) return;
+  sling.aim.pull = pullVector(p);
+  placeUnicornInSling(sling.aim.pull);
+}
+function onDragEnd(p) {
+  if (level.mode !== 'sling' || !sling || !sling.aim) return;
+  const pull = pullVector(p);
+  sling.aim = null;
+  if (Math.hypot(pull.x, pull.y) < 18) { placeUnicornInSling(); return; }   // tirón muy flojito: no dispara
+  placeUnicornInSling(pull);
+  // vuelo con fórmula exacta (igual que los puntitos de puntería, vaya como vaya el móvil de rápido)
+  sling.fly = { x0: player.x, y0: player.y, vx: -pull.x * POWER, vy: -pull.y * POWER, t: 0 };
+  sling.tries++; sling.hit = false;
+  for (let i = 0; i < 8; i++) spawnSparkle(player.x, player.y - 40, '#ffffff');
+}
+
+function flyTo(t) {
+  const f = sling.fly; f.t = t;
+  player.x = f.x0 + f.vx * t;
+  player.y = f.y0 + f.vy * t + 0.5 * SLING_G * t * t;
+  player.vy = f.vy + SLING_G * t;
+}
+function inRainbow(c, T, pad) {
+  const d = Math.hypot(c.x - T.x, c.y - T.y);
+  return c.y <= T.y + 4 && d >= T.rIn - pad && d <= T.R + pad;
+}
+
+function updateSling(dt) {
+  if (sling.doneT >= 0) {                       // arcoíris superado: pequeña pausa y siguiente
+    sling.doneT += dt;
+    if (sling.fly) flyTo(sling.fly.t + dt);
+    if (sling.doneT > 1.4) {
+      sling.round++;
+      if (sling.round >= level.rounds.length) { sling.round = level.rounds.length - 1; sling.fly = null; placeUnicornInSling(); win(); }
+      else { sling.doneT = -1; sling.fly = null; placeUnicornInSling(); }
+    }
+    return;
+  }
+  if (!sling.fly) return;
+  const f = sling.fly, T = rainbowTarget();
+  // varios sub-pasos para no "atravesar" el arcoíris sin tocarlo
+  let hitNow = false;
+  const t0 = f.t;
+  for (let k = 1; k <= 4 && !hitNow; k++) { flyTo(t0 + dt * k / 4); hitNow = inRainbow(unicornCenter(), T, 10); }
+  const c = unicornCenter();
+  if (hitNow) {
+    sling.doneT = 0; sling.hit = true;
+    burstAt(c.x, c.y, 30);
+    floaters.push({ x: Math.min(W - 110, Math.max(110, T.x)), y: T.y - T.R - 22, t: 0, text: `¡Arcoíris ${sling.round + 1} superado! 🌈` });
+    try { navigator.vibrate && navigator.vibrate(50); } catch (e) {}
+    return;
+  }
+  if ((player.y > groundY + 8 && player.vy > 0) || player.x > W + 80 || player.x < -80) {
+    floaters.push({ x: Math.min(W - 90, Math.max(90, Math.min(player.x, W - 40))), y: groundY - 60, t: 0, text: '¡Casi! Otra vez' });
+    sling.fly = null;
+    placeUnicornInSling();
+  }
+}
+
+/* ---------- Torres de Hanói (nivel 3) ---------- */
+// towers[i] = discos del palo i, de abajo arriba (número = tamaño, 1 el más pequeño)
+let towers = [[], [], []], held = null, moves = 0;
+const RAINBOW = ['#ff8fb8', '#ffb86b', '#ffe066', '#8fdca0', '#82c4ff', '#b79bff', '#ff9ee0'];
+
+function initHanoi() {
+  const n = level.discs;
+  towers = [Array.from({ length: n }, (_, i) => n - i), [], []];
+  held = null; moves = 0;
+}
+function minMoves() { return Math.pow(2, level.discs) - 1; }
+
+// zona de los palos (a la derecha del unicornio)
+// En vertical sobra prado bajo el unicornio: la torre va ahí, a todo lo ancho y más grande.
+function hanoiLayout() {
+  const portrait = H - groundY > 220;
+  const left = portrait ? 10 : 165, right = W - 10;
+  const colW = (right - left) / 3;
+  const baseY = portrait ? H - Math.max(40, (H - groundY) * 0.14) : groundY;
+  const room = portrait ? baseY - groundY - 30 : groundY - 120;
+  const discH = Math.min(portrait ? 28 : 20, Math.max(14, room / (level.discs + 2.4)));
+  const maxW = Math.min(colW * 0.94, 150), minW = Math.max(26, maxW * 0.32);
+  const pegH = discH * (level.discs + 1.6);
+  return { left, colW, discH, maxW, minW, pegH, baseY,
+    pegX: (i) => left + colW * (i + 0.5),
+    discW: (d) => minW + (maxW - minW) * (level.discs > 1 ? (d - 1) / (level.discs - 1) : 1) };
+}
+
+function hanoiTap(col) {
+  if (col < 0 || col > 2) return;
+  const L = hanoiLayout();
+  if (!held) {
+    if (!towers[col].length) { floaters.push({ x: L.pegX(col), y: L.baseY - L.pegH - 20, t: 0, text: '¡Vacío!' }); return; }
+    held = { d: towers[col].pop(), from: col, wiggle: 0 };
+    return;
+  }
+  const t = towers[col];
+  if (col === held.from) { t.push(held.d); held = null; return; }       // lo devuelve a su sitio
+  if (t.length && t[t.length - 1] < held.d) {                            // movimiento no permitido
+    held.wiggle = 0.4; shake = 3;
+    floaters.push({ x: L.pegX(col), y: L.baseY - L.pegH - 20, t: 0, text: '¡Muy grande!' });
+    try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
+    return;
+  }
+  t.push(held.d); held = null; moves++;
+  const y = L.baseY - t.length * L.discH;
+  for (let i = 0; i < 6; i++) spawnSparkle(L.pegX(col) - 15 + Math.random() * 30, y, '#ffffff');
+  if (towers[2].length === level.discs) win();
+}
+
+function goToLevel(i) {
+  levelIndex = i; level = LEVELS[i];
+  obstacles = []; rays = []; score = 0;
+  player = new Unicorn();
+  saveProgress(i);
+  setState('title');
+}
+
+/* ---------- Rayos del cuerno (nivel 2) ---------- */
+// punta del cuerno en coordenadas de mundo
+function hornTip() { return { x: player.x + 38, y: player.y - 106 }; }
+function mermaidCenter(o) { return { x: o.x + 3 * o.s, y: groundY - 48 * o.s }; }
+
+function shootAt(o) {
+  const a = hornTip(), b = mermaidCenter(o);
+  rays.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y, life: 0.28, max: 0.28, seed: Math.random() * 100 });
+  o.dead = true;
+  score++;
+  const cols = ['#ffe27a', '#ff9ec7', '#9fe3d9', '#b9a3ff'];
+  for (let i = 0; i < 16; i++) {
+    const ang = Math.random() * Math.PI * 2, v = 60 + Math.random() * 160;
+    particles.push({ x: b.x, y: b.y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - 40, life: 0.7, max: 0.7, color: cols[i % cols.length], r: 3 + Math.random() * 4, star: true, rot: Math.random() * 6 });
+  }
+  floaters.push({ x: b.x, y: b.y - 50, t: 0, text: '¡Zas! ⚡' });
+  speed = Math.min(level.maxSpeed, speed + level.speedPerPoint);
+  if (score >= level.goal) win();
+}
+
+// toque en (x, y) de mundo: busca la sirena más cercana dentro de un margen generoso para el dedo
+function tryShootAtPoint(x, y) {
+  const PAD = 26;
+  let best = null, bestD = Infinity;
+  for (const o of obstacles) {
+    if (o.dead || o.x > W + 10) continue;
+    const h = o.hitbox;
+    if (x >= h.x - PAD && x <= h.x + h.w + PAD && y >= h.y - PAD - 20 && y <= h.y + h.h + PAD) {
+      const c = mermaidCenter(o), d = Math.hypot(c.x - x, c.y - y);
+      if (d < bestD) { bestD = d; best = o; }
+    }
+  }
+  if (best) { shootAt(best); return true; }
+  // toque fallido: chispitas donde tocó
+  for (let i = 0; i < 4; i++) spawnSparkle(x, y, '#ffffff');
+  return false;
+}
+
+// teclado: dispara a la sirena visible más cercana al unicornio
+function shootNearest() {
+  let best = null;
+  for (const o of obstacles) if (!o.dead && o.x < W - 10 && (!best || o.x < best.x)) best = o;
+  if (best) shootAt(best);
+}
+
+function win() {
+  setState('win'); burstConfetti();
+  if (levelIndex + 1 < LEVELS.length) saveProgress(levelIndex + 1);
+}
+
+function loseLife(o) {
+  o.dead = true;
+  lives--;
+  invuln = 1.2;
+  shake = 7;
+  for (let i = 0; i < 12; i++) spawnSparkle(player.x + 20, player.y - 40, '#ffc2dc');
+  floaters.push({ x: player.x + 20, y: player.y - 120, t: 0, text: '-1 ♥' });
+  try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+  if (lives <= 0) die();
+}
+
+function setState(s) { state = s; stateTime = 0; }
+
+/* =========================================================
+   ENTRADA: toque, clic, teclado
+   ========================================================= */
+// point: {x, y} en coordenadas de mundo si viene de un toque; null si viene del teclado
+function press(point) {
+  if (state === 'playing') {
+    if (level.mode === 'shoot') { point ? tryShootAtPoint(point.x, point.y) : shootNearest(); }
+    else if (level.mode === 'hanoi') { if (point) { const L = hanoiLayout(); hanoiTap(Math.floor((point.x - L.left) / L.colW)); } }
+    else if (level.mode === 'grid') { if (point) gridTap(point.x, point.y); }
+    else if (level.mode === 'capy') { if (!point) rubDist += 35; }
+    else if (level.mode === 'sling') { if (point) slingPress(point); }   // teclado: cada pulsación cuenta como un poco de masaje
+    else player.jump();
+    return;
+  }
+  if (state === 'win' && stateTime < winDelay()) return;   // deja ver la animación de colores
+  if (state === 'title' && point && level1Btn && point.x >= level1Btn.x && point.x <= level1Btn.x + level1Btn.w &&
+      point.y >= level1Btn.y && point.y <= level1Btn.y + level1Btn.h) { goToLevel(0); return; }
+  if (stateTime < 0.45) return;               // evita reintentos accidentales
+  if (state === 'win' && level.final) { goToLevel(0); return; }
+  if (state === 'win' && levelIndex + 1 < LEVELS.length) { goToLevel(levelIndex + 1); return; }
+  if (state === 'title' || state === 'dead' || state === 'win') resetLevel();
+}
+function toWorld(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; }
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const p = toWorld(e);
+  drag = p;
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  press(p);
+}, { passive: false });
+// arrastrar el dedo: masaje (nivel 5) y tirachinas
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const p = toWorld(e);
+  if (state === 'playing' && level.mode === 'capy' && capy && !capy.result && inBelly(p) && inBelly(drag)) {
+    rubDist += Math.hypot(p.x - drag.x, p.y - drag.y) / capyLayout().s;   // en "unidades de capibara": igual en cualquier pantalla
+  }
+  if (state === 'playing' && typeof onDragMove === 'function') onDragMove(p);
+  drag = p;
+}, { passive: false });
+['pointerup', 'pointercancel'].forEach(ev => canvas.addEventListener(ev, (e) => {
+  const p = toWorld(e);
+  if (state === 'playing' && typeof onDragEnd === 'function') onDragEnd(p);
+  drag = null;
+}));
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter' || e.code === 'KeyW') {
+    e.preventDefault();
+    if (!e.repeat) press(null);
+  }
+  // atajo para volver a jugar el nivel 1 desde la portada
+  if (e.code === 'Digit1' && state === 'title') { goToLevel(0); return; }
+  // nivel 3: teclas 1, 2, 3 = palos
+  const k = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
+  if (k !== undefined && state === 'playing' && level.mode === 'hanoi' && !e.repeat) hanoiTap(k);
+});
+['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick', 'contextmenu'].forEach(ev =>
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
+
+/* =========================================================
+   EFECTOS
+   ========================================================= */
+function spawnSparkle(x, y, color) {
+  particles.push({ x, y, vx: -60 - Math.random() * 80, vy: -40 - Math.random() * 90, life: 0.6, max: 0.6, color, r: 3 + Math.random() * 3 });
+}
+function burstConfetti() {
+  const cols = ['#ff9ec7', '#ffd36e', '#9fe3d9', '#b9a3ff', '#9fd3ff'];
+  for (let i = 0; i < 70; i++) {
+    particles.push({ x: Math.random() * W, y: -20 - Math.random() * H * 0.4, vx: (Math.random() - 0.5) * 60, vy: 60 + Math.random() * 120,
+      life: 3, max: 3, color: cols[i % cols.length], r: 4 + Math.random() * 4, star: true, rot: Math.random() * 6 });
+  }
+}
+
+/* =========================================================
+   ESCENARIO
+   ========================================================= */
+function buildScenery() {
+  clouds = []; stars = []; flowers = [];
+  const nC = Math.ceil(W / 170) + 2;
+  for (let i = 0; i < nC; i++) clouds.push({ x: i * 170 + Math.random() * 60, y: 30 + Math.random() * Math.max(40, groundY - 190), s: 0.7 + Math.random() * 0.6, k: 0.15 + Math.random() * 0.15 });
+  const nS = Math.ceil(W * groundY / 9000);
+  for (let i = 0; i < nS; i++) stars.push({ x: Math.random() * W, y: Math.random() * (groundY - 60), r: 3 + Math.random() * 4, p: Math.random() * 6 });
+  const nF = Math.ceil(W / 45) + 2;
+  const fc = ['#ff9ec7', '#ffd36e', '#b9a3ff', '#9fd3ff', '#ffffff'];
+  for (let i = 0; i < nF; i++) flowers.push({ x: i * 45 + Math.random() * 20, y: groundY + 18 + Math.random() * Math.min(40, H - groundY - 30), c: fc[i % fc.length] });
+}
+
+function update(dt) {
+  stateTime += dt;
+  for (const c of clouds) {
+    c.x -= (state === 'playing' ? Math.max(speed, 40) : 40) * c.k * dt;
+    if (c.x < -120) { c.x = W + 60 + Math.random() * 80; }
+  }
+  if (state === 'playing') {
+    worldX += speed * dt;
+    if (level.mode === 'jump' || level.mode === 'shoot') player.update(dt);   // en el tirachinas la física la lleva updateSling
+    for (const f of flowers) { f.x -= speed * dt; if (f.x < -20) f.x += Math.ceil(W / 45 + 2) * 45; }
+
+    if (level.mode === 'shoot') updateShoot(dt);
+    else if (level.mode === 'hanoi') { if (held && held.wiggle > 0) held.wiggle -= dt; }
+    else if (level.mode === 'grid') updateGrid(dt);
+    else if (level.mode === 'capy') updateCapy(dt);
+    else if (level.mode === 'sling') updateSling(dt);
+    else updateJump(dt);
+    obstacles = obstacles.filter(o => o.x > -80 && !o.dead);
+  } else if (state === 'win') {
+    player.update(dt);
+    // el cuerno cambia a arcoíris con una explosión de estrellitas
+    if (level.winPalette && stateTime > hornChangeTime() && stateTime - dt <= hornChangeTime()) {
+      const tip = hornTip();
+      for (let i = 0; i < 18; i++) {
+        const a = Math.random() * Math.PI * 2, v = 50 + Math.random() * 120;
+        particles.push({ x: tip.x - 3, y: tip.y + 12, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, life: 0.9, max: 0.9, color: RAINBOW[i % RAINBOW.length], r: 3 + Math.random() * 3, star: true, rot: a });
+      }
+    }
+    for (const o of obstacles) { o.x -= speed * 0.5 * dt; o.t += dt; }
+  } else if (state === 'title' && player) {
+    player.anim += dt * 0.6;
+  }
+  // purpurina: el unicornio arcoíris purpurino suelta brillitos todo el rato
+  if (player && PALETTES[currentPalette()].glitter && Math.random() < dt * 18) {
+    particles.push({ x: player.x - 30 + Math.random() * 70, y: player.y - 20 - Math.random() * 80, vx: -20 - Math.random() * 30, vy: -20 - Math.random() * 30,
+      life: 0.8, max: 0.8, color: RAINBOW[(Math.random() * RAINBOW.length) | 0], r: 1.8 + Math.random() * 2.2, star: true, rot: Math.random() * 6 });
+  }
+  for (const r of rays) r.life -= dt;
+  rays = rays.filter(r => r.life > 0);
+  if (invuln > 0) invuln -= dt;
+  for (const p of particles) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.star ? 20 : 200) * dt; p.life -= dt;
+    if (p.rot !== undefined) p.rot += dt * 3;
+  }
+  particles = particles.filter(p => p.life > 0);
+  for (const f of floaters) { f.t += dt; f.y -= 40 * dt; }
+  floaters = floaters.filter(f => f.t < 0.9);
+  if (shake > 0) shake = Math.max(0, shake - dt * 30);
+}
+
+// Nivel 1: saltar sirenas
+function updateJump(dt) {
+  distToSpawn -= speed * dt;
+  const remaining = level.goal - score - obstacles.filter(o => !o.counted).length;
+  if (distToSpawn <= 0 && remaining > 0) {
+    obstacles.push(new Mermaid(W + 40));
+    const g = level.gapMin + Math.random() * (level.gapMax - level.gapMin);
+    distToSpawn = g * (speed / level.startSpeed) * 0.85;
+  }
+  const hb = player.hitbox;
+  for (const o of obstacles) {
+    o.x -= speed * dt; o.t += dt;
+    if (overlap(hb, o.hitbox)) { die(); break; }
+    if (!o.counted && o.x + 18 * o.s < player.x - 22) {
+      o.counted = true; score++;
+      floaters.push({ x: player.x + 10, y: player.y - 90, t: 0, text: '+1 ♥' });
+      speed = Math.min(level.maxSpeed, speed + level.speedPerPoint);
+      if (score >= level.goal) { win(); }
+    }
+  }
+}
+
+// Nivel 2: las sirenas avanzan hacia el unicornio y hay que tocarlas para lanzarles un rayo
+function updateShoot(dt) {
+  spawnTimer -= dt;
+  const alive = obstacles.filter(o => !o.dead).length;
+  if (spawnTimer <= 0 && score + alive < level.goal) {
+    const m = new Mermaid(W + 40);
+    m.extra = 20 + Math.random() * 70 + score * 3;   // cada sirena con su propio ritmo
+    obstacles.push(m);
+    const k = score / level.goal;
+    spawnTimer = (level.spawnStart - (level.spawnStart - level.spawnMin) * k) * (0.75 + Math.random() * 0.5);
+  }
+  const hb = player.hitbox;
+  for (const o of obstacles) {
+    if (o.dead) continue;
+    o.x -= (speed * 0.45 + o.extra) * dt; o.t += dt;
+    if (invuln <= 0 && overlap(hb, o.hitbox)) { loseLife(o); if (state !== 'playing') break; }
+  }
+}
+
+function die() {
+  setState('dead');
+  shake = 8;
+  for (let i = 0; i < 12; i++) spawnSparkle(player.x + 20, player.y - 40, '#ffc2dc');
+  try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+}
+
+/* =========================================================
+   DIBUJO: utilidades
+   ========================================================= */
+const FONT = '"Arial Rounded MT Bold", "Nunito", ui-rounded, "Trebuchet MS", system-ui, sans-serif';
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function ellipse(x, y, rx, ry, rot = 0) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); }
+function starPath(x, y, r, rot = 0) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = rot + i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * 0.48 : r;
+    ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+}
+function fillStroke(fill, stroke, lw) {
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+}
+
+function drawCloud(x, y, s) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.arc(24, -10, 26, 0, Math.PI * 2); ctx.arc(50, 0, 20, 0, Math.PI * 2);
+  ctx.fill();
+  roundRect(-18, -2, 86, 22, 11); ctx.fill();
+  // carita de nube
+  ctx.fillStyle = '#c98fae';
+  ellipse(17, 4, 2.2, 2.8); ctx.fill(); ellipse(33, 4, 2.2, 2.8); ctx.fill();
+  ctx.strokeStyle = '#c98fae'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(25, 7, 3, 0.2, Math.PI - 0.2); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,170,200,0.55)'; ellipse(10, 9, 4, 2.4); ctx.fill(); ellipse(40, 9, 4, 2.4); ctx.fill();
+  ctx.restore();
+}
+
+function drawBackground(t) {
+  const g = ctx.createLinearGradient(0, 0, 0, groundY);
+  g.addColorStop(0, '#cfe9ff'); g.addColorStop(0.55, '#f3e1ff'); g.addColorStop(1, '#ffe2ef');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, groundY + 2);
+  for (const s of stars) {
+    const a = 0.35 + 0.35 * Math.sin(t * 2 + s.p);
+    ctx.fillStyle = `rgba(255,214,110,${a})`; starPath(s.x, s.y, s.r, s.p); ctx.fill();
+  }
+  // colinas
+  ctx.fillStyle = '#d9f5e6';
+  const off = (worldX * 0.2) % 260;
+  for (let x = -off - 130; x < W + 260; x += 260) { ellipse(x, groundY + 10, 150, 55); ctx.fill(); }
+  for (const c of clouds) drawCloud(c.x, c.y, c.s);
+  // suelo
+  const gg = ctx.createLinearGradient(0, groundY, 0, H);
+  gg.addColorStop(0, '#bff0d3'); gg.addColorStop(1, '#a7e3c4');
+  ctx.fillStyle = gg; ctx.fillRect(0, groundY, W, H - groundY);
+  ctx.fillStyle = '#9fdcbc';
+  const goff = worldX % 28;
+  for (let x = -goff; x < W + 28; x += 28) { ellipse(x, groundY + 2, 16, 7); ctx.fill(); }
+  ctx.fillStyle = '#c8f5dc'; ctx.fillRect(0, groundY - 1, W, 4);
+  for (const f of flowers) {
+    ctx.fillStyle = f.c;
+    for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5; ellipse(f.x + Math.cos(a) * 4, f.y + Math.sin(a) * 4, 3, 3); ctx.fill(); }
+    ctx.fillStyle = '#ffe27a'; ellipse(f.x, f.y, 2.4, 2.4); ctx.fill();
+  }
+}
+
+/* =========================================================
+   DIBUJO: unicornio (origen = entre las patas, en el suelo)
+   ========================================================= */
+function drawUnicorn(u, palName, dead) {
+  const P = PALETTES[palName];
+  const air = !u.onGround;
+  const ph = u.anim * 14;
+  const bob = air ? 0 : Math.abs(Math.sin(ph)) * -2.5;
+  const lw = 2.6;
+  ctx.save();
+  ctx.translate(u.x, u.y + bob);
+  if (air) ctx.rotate(Math.max(-0.25, Math.min(0.2, u.vy / 3000)));
+  if (dead) ctx.rotate(-0.12);
+
+  // sombra
+  if (!u.noShadow) {
+  ctx.save(); ctx.translate(0, -bob + (groundY - u.y));
+  ctx.fillStyle = 'rgba(80,60,90,0.15)'; const sh = air ? Math.max(0.4, 1 - (groundY - u.y) / 200) : 1;
+  ellipse(2, 2, 30 * sh, 5 * sh); ctx.fill(); ctx.restore();
+  }
+
+  const leg = (lx, phase, back) => {
+    const ang = air ? (back ? 0.7 : -0.6) : Math.sin(ph + phase) * 0.55;
+    ctx.save(); ctx.translate(lx, -24); ctx.rotate(ang);
+    roundRect(-4.5, 0, 9, 22, 4.5); fillStroke(back ? shadeBody(P) : P.body, P.line, lw);
+    roundRect(-5, 16, 10, 7, 3); fillStroke(P.hoof, P.line, lw);
+    ctx.restore();
+  };
+  // patas traseras (detrás del cuerpo)
+  leg(-15, Math.PI, true); leg(12, 0, true);
+
+  // cola
+  ctx.save(); ctx.translate(-27, -40);
+  const tw = Math.sin(ph * 0.5) * 0.15;
+  ctx.rotate(tw);
+  [[-6, -4, 9], [-14, 2, 8], [-18, 11, 7], [-14, 19, 6]].forEach(([x, y, r], i) => {
+    ellipse(x, y, r, r); fillStroke(P.mane[i % P.mane.length], P.line, lw);
+  });
+  ctx.restore();
+
+  // cuerpo
+  ellipse(0, -36, 29, 18); fillStroke(P.body, P.line, lw);
+  if (P.wings) drawWing(P, u, lw);
+  // patas delanteras
+  leg(-6, Math.PI * 0.5, false); leg(20, Math.PI * 1.5, false);
+
+  // cuello
+  ctx.beginPath();
+  ctx.moveTo(10, -50); ctx.quadraticCurveTo(14, -70, 24, -74); ctx.lineTo(36, -62); ctx.quadraticCurveTo(30, -46, 26, -36);
+  ctx.closePath(); fillStroke(P.body, P.line, lw);
+  ellipse(18, -42, 12, 11); ctx.fillStyle = P.body; ctx.fill();
+
+  // cabeza
+  ellipse(29, -68, 16, 14.5); fillStroke(P.body, P.line, lw);
+  ellipse(40, -60, 12, 9.5, 0.15); fillStroke(P.body, P.line, lw);
+  ellipse(29, -68, 14.5, 13); ctx.fillStyle = P.body; ctx.fill();
+
+  // oreja
+  ctx.beginPath(); ctx.moveTo(18, -78); ctx.lineTo(16, -93); ctx.lineTo(26, -82); ctx.closePath(); fillStroke(P.body, P.line, lw);
+  // cuerno (con brillo mágico si ya lanza rayos)
+  if (P.hornGlow) {
+    const pulse = 0.55 + 0.25 * Math.sin(u.anim * 6);
+    const g = ctx.createRadialGradient(35, -96, 2, 35, -96, 22);
+    g.addColorStop(0, `rgba(255,236,140,${pulse})`); g.addColorStop(1, 'rgba(255,236,140,0)');
+    ctx.fillStyle = g; ellipse(35, -96, 22, 22); ctx.fill();
+  }
+  let hornFill = P.horn;
+  if (P.horn === 'rainbow') {
+    hornFill = ctx.createLinearGradient(31, -80, 38, -106);
+    ['#ff8fb8', '#ffb86b', '#ffe066', '#8fdca0', '#82c4ff', '#b79bff'].forEach((c, i, a) => hornFill.addColorStop(i / (a.length - 1), c));
+  }
+  ctx.beginPath(); ctx.moveTo(27, -81); ctx.lineTo(38, -106); ctx.lineTo(35, -79); ctx.closePath(); fillStroke(hornFill, P.line, lw);
+  ctx.strokeStyle = P.hornStripe; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.moveTo(29, -86); ctx.lineTo(35.5, -88); ctx.moveTo(31, -93); ctx.lineTo(36.5, -94.5); ctx.moveTo(33, -99); ctx.lineTo(37.2, -100); ctx.stroke();
+
+  // crin
+  [[16, -80, 8], [10, -71, 8.5], [6, -61, 8], [4, -51, 7]].forEach(([x, y, r], i) => {
+    ellipse(x, y, r, r); fillStroke(P.mane[i % P.mane.length], P.line, lw);
+  });
+  ellipse(22, -82, 6.5, 6.5); fillStroke(P.mane[3 % P.mane.length], P.line, lw);
+
+  // cara
+  if (dead) {
+    ctx.strokeStyle = P.eye; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(29, -72); ctx.lineTo(36, -65); ctx.moveTo(36, -72); ctx.lineTo(29, -65); ctx.stroke();
+  } else {
+    ctx.fillStyle = P.eye; ellipse(33, -68.5, 4.6, 5.6); ctx.fill();
+    ctx.fillStyle = '#fff'; ellipse(34.6, -70.8, 1.8, 2); ctx.fill(); ellipse(31.8, -66.5, 0.9, 0.9); ctx.fill();
+    ctx.strokeStyle = P.eye; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(30, -74.5); ctx.lineTo(28, -77); ctx.moveTo(33, -75); ctx.lineTo(32.5, -78); ctx.stroke();
+  }
+  ctx.fillStyle = P.blush; ellipse(38, -59, 4.8, 2.8); ctx.fill();
+  ctx.fillStyle = P.line; ellipse(48, -62, 1.3, 1.6); ctx.fill();
+  ctx.strokeStyle = P.line; ctx.lineWidth = 1.8; ctx.beginPath();
+  if (dead) { ctx.arc(45, -52, 3, Math.PI + 0.3, -0.3); } else { ctx.arc(45, -56, 3, 0.3, Math.PI - 0.3); }
+  ctx.stroke();
+
+  ctx.restore();
+}
+function drawWing(P, u, lw) {
+  const flap = Math.sin((u.wingT || clockNow()) * 9) * 0.35;
+  ctx.save(); ctx.translate(-4, -46); ctx.rotate(-0.35 + flap); ctx.scale(1.35, 1.35);
+  const feathers = [[-2, -22, 13, '#ffd6ea'], [-14, -18, 12, '#e3d4ff'], [-24, -10, 10, '#cfeaff']];
+  feathers.forEach(([x, y, r, c]) => { ellipse(x, y, r, r * 0.75, -0.5); fillStroke(c, P.line, lw * 0.85); });
+  ellipse(-6, -12, 16, 11, -0.4); fillStroke('#ffffff', P.line, lw * 0.85);
+  ctx.restore();
+}
+function shadeBody(P) { return P.body === '#ffffff' ? '#ececec' : P.body; }
+
+/* =========================================================
+   DIBUJO: sirena (origen = base de la cola en el suelo)
+   ========================================================= */
+function drawMermaid(m) {
+  const line = '#6b4a6b', lw = 2.4, skin = '#ffe0cf';
+  const bob = Math.sin(m.t * 4) * 2;
+  ctx.save();
+  ctx.translate(m.x, groundY);
+  ctx.fillStyle = 'rgba(80,60,90,0.15)'; ellipse(4, 2, 24 * m.s, 4.5); ctx.fill();
+  ctx.scale(m.s, m.s);
+  ctx.translate(0, bob * 0.5);
+
+  // pelo largo (detrás)
+  ctx.beginPath();
+  ctx.moveTo(-10, -78); ctx.quadraticCurveTo(14, -92, 20, -70); ctx.quadraticCurveTo(26, -52, 18, -40);
+  ctx.quadraticCurveTo(10, -46, 6, -56); ctx.closePath(); fillStroke(m.hair, line, lw);
+
+  // cola
+  ctx.beginPath();
+  ctx.moveTo(-10, -42); ctx.quadraticCurveTo(-14, -20, -2, -10); ctx.quadraticCurveTo(8, -4, 16, -8);
+  ctx.quadraticCurveTo(12, -22, 10, -42); ctx.closePath(); fillStroke(m.tail[0], line, lw);
+  // escamas
+  ctx.strokeStyle = m.tail[1]; ctx.lineWidth = 1.6;
+  [[-4, -34], [3, -34], [-1, -26], [6, -24], [2, -17]].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 3, 0.1, Math.PI - 0.1); ctx.stroke(); });
+  // aleta
+  const fl = Math.sin(m.t * 6) * 0.2;
+  ctx.save(); ctx.translate(15, -8); ctx.rotate(fl);
+  ellipse(7, -6, 9, 5, -0.7); fillStroke(m.tail[1], line, lw);
+  ellipse(8, 4, 9, 5, 0.6); fillStroke(m.tail[1], line, lw);
+  ctx.restore();
+
+  // torso
+  roundRect(-10, -60, 20, 21, 8); fillStroke(skin, line, lw);
+  // conchitas
+  ellipse(-4.5, -51, 4, 3.4); fillStroke('#ffb3cf', line, 1.6);
+  ellipse(4.5, -51, 4, 3.4); fillStroke('#ffb3cf', line, 1.6);
+  // brazos (saludando)
+  const wave = Math.sin(m.t * 5) * 0.35;
+  ctx.save(); ctx.translate(-9, -56); ctx.rotate(-2.3 + wave);
+  roundRect(-3, 0, 6, 15, 3); fillStroke(skin, line, lw); ctx.restore();
+
+  // cabeza
+  ellipse(0, -72, 13, 12.5); fillStroke(skin, line, lw);
+  // flequillo
+  ctx.beginPath(); ctx.moveTo(-13, -72); ctx.quadraticCurveTo(-12, -88, 2, -86); ctx.quadraticCurveTo(14, -86, 13, -70);
+  ctx.quadraticCurveTo(6, -80, -2, -76); ctx.quadraticCurveTo(-8, -80, -13, -72); ctx.closePath(); fillStroke(m.hair, line, lw);
+  // estrellita en el pelo
+  starPath(10, -84, 5, 0.2); fillStroke('#ffe27a', line, 1.4);
+  // cara (mira a la izquierda)
+  ctx.fillStyle = '#3d2440';
+  ellipse(-6, -70, 2.6, 3.2); ctx.fill(); ellipse(3, -70, 2.6, 3.2); ctx.fill();
+  ctx.fillStyle = '#fff'; ellipse(-5.2, -71.4, 1, 1.1); ctx.fill(); ellipse(3.8, -71.4, 1, 1.1); ctx.fill();
+  ctx.fillStyle = 'rgba(255,140,170,0.55)'; ellipse(-9.5, -65.5, 3, 1.8); ctx.fill(); ellipse(7, -65.5, 3, 1.8); ctx.fill();
+  ctx.strokeStyle = '#3d2440'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(-1.5, -66, 2.2, 0.2, Math.PI - 0.2); ctx.stroke();
+
+  ctx.restore();
+}
+
+/* ---------- Torres de Hanói: dibujo ---------- */
+function winDelay() { return level.mode === 'hanoi' ? level.discs * 0.3 + 1.0 : level.mode === 'grid' ? 1.6 : level.mode === 'capy' ? 1.2 : level.final ? 4 : 0; }
+function currentPalette() {
+  return (level.winPalette && state === 'win' && stateTime > hornChangeTime()) ? level.winPalette : level.palette;
+}
+
+/* ---------- Cuadrículas: dibujo ---------- */
+function drawGrid(t) {
+  const G = gridLayout(), done = revealT >= 0 || state === 'win';
+  roundRect(G.x0 - 6, G.y0 - 6, G.size + 12, G.size + 12, 14); fillStroke('rgba(255,255,255,0.9)', '#b9a3ff', 3);
+  const pad = Math.max(2, G.cell * 0.06);
+  for (const g of grid) {
+    let x = G.x0 + g.c * G.cell + pad, y = G.y0 + g.r * G.cell + pad, s = G.cell - pad * 2;
+    let fill = '#fff6fb', text = '#8a6aa0', stroke = '#ecd8f5';
+    if (g.marked) { fill = '#ff9ec7'; text = '#ffffff'; stroke = '#e0609a'; }
+    if (done && g.inLetter) {
+      fill = RAINBOW[(g.r + g.c) % RAINBOW.length]; stroke = '#5d4a63'; text = '#ffffff';
+      const b = Math.sin(t * 8 + g.r + g.c) * s * 0.04; x -= b; y -= b; s += b * 2;
+    }
+    if (g.flash > 0) { fill = '#ffd0d0'; stroke = '#ff6b6b'; text = '#d64545'; x += Math.sin(g.flash * 70) * 3; }
+    if (g.pop > 0) { const k = g.pop * 0.5 * s; x -= k / 2; y -= k / 2; s += k; }
+    roundRect(x, y, s, s, s * 0.22); fillStroke(fill, stroke, 2);
+    ctx.font = `bold ${Math.round(G.cell * (g.n >= 100 ? 0.32 : 0.4))}px ${FONT}`;
+    ctx.fillStyle = text; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(g.n), x + s / 2, y + s / 2 + 1);
+  }
+}
+
+/* ---------- Capibara: dibujo ---------- */
+function drawPoop(x, y, s, kind, t) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  const layers = [[0, -8, 22, 10], [0, -20, 17, 9], [0, -31, 12, 8]];
+  const cols = kind === 'rainbow' ? ['#ff8fb8', '#ffe066', '#82c4ff'] : ['#8b5a2b', '#9a6532', '#a8733c'];
+  layers.forEach(([lx, ly, rx, ry], i) => { ellipse(lx, ly, rx, ry); fillStroke(cols[i], '#4a2f1a', 2); });
+  ctx.beginPath(); ctx.moveTo(-5, -37); ctx.quadraticCurveTo(2, -50, 6, -44); ctx.quadraticCurveTo(4, -38, 5, -36); ctx.closePath();
+  fillStroke(kind === 'rainbow' ? '#b79bff' : '#a8733c', '#4a2f1a', 2);
+  // carita
+  ctx.fillStyle = '#2e1d10';
+  if (kind === 'rainbow') {
+    ctx.strokeStyle = '#2e1d10'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(-6, -9, 2.6, Math.PI + 0.3, -0.3); ctx.moveTo(8.6, -9); ctx.arc(6, -9, 2.6, -0.3, Math.PI + 0.3, true); ctx.stroke();
+  } else { ellipse(-6, -10, 1.8, 2.2); ctx.fill(); ellipse(6, -10, 1.8, 2.2); ctx.fill(); }
+  ctx.strokeStyle = '#2e1d10'; ctx.lineWidth = 1.6; ctx.beginPath();
+  if (kind === 'rainbow') ctx.arc(0, -6, 3, 0.2, Math.PI - 0.2); else ctx.arc(0, -2, 3, Math.PI + 0.3, -0.3);
+  ctx.stroke();
+  if (kind === 'brown') {
+    // olor: ondas verdes que suben
+    ctx.strokeStyle = 'rgba(120,170,60,0.8)'; ctx.lineWidth = 2.4;
+    for (let k = -1; k <= 1; k++) {
+      ctx.beginPath();
+      for (let j = 0; j <= 10; j++) {
+        const yy = -46 - j * 3.2 - ((t * 20) % 8), xx = k * 13 + Math.sin(j * 0.9 + t * 6 + k) * 4;
+        j ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawCapy(t) {
+  const C = capyLayout(), c = capy;
+  const mood = c.result === 'brown' ? 'yuck' : c.result === 'boom' ? 'dizzy' : c.result === 'rainbow' ? 'joy' : c.mood;
+  const wob = c.mood === 'fast' && !c.result ? Math.sin(t * 40) * 2 : c.mood === 'good' ? Math.sin(t * 6) * 1.5 : 0;
+  ctx.save(); ctx.translate(C.cx + wob, C.baseY); ctx.scale(C.s, C.s);
+  const fur = '#c8915a', dark = '#8a5a35', line = '#5d3d26';
+  ctx.fillStyle = 'rgba(80,60,90,0.15)'; ellipse(0, 2, 62, 8); ctx.fill();
+  ellipse(-34, -5, 17, 9); fillStroke(dark, line, 2.4); ellipse(34, -5, 17, 9); fillStroke(dark, line, 2.4);
+  ellipse(0, -55, 58, 54); fillStroke(fur, line, 2.6);
+  // tripa (zona de masaje)
+  ellipse(0, -45, 36, 34); fillStroke('#f0d2a6', null, 0);
+  if (!c.result && state === 'playing') {
+    ctx.setLineDash([5, 5]); ellipse(0, -45, 38, 36); fillStroke(null, 'rgba(255,143,184,0.7)', 2); ctx.setLineDash([]);
+  }
+  // bracitos
+  ellipse(-44, -64, 10, 16, 0.5); fillStroke(fur, line, 2.4); ellipse(44, -64, 10, 16, -0.5); fillStroke(fur, line, 2.4);
+  // orejas y cabeza
+  ellipse(-28, -146, 8, 7); fillStroke(dark, line, 2.2); ellipse(28, -146, 8, 7); fillStroke(dark, line, 2.2);
+  ellipse(0, -120, 44, 33); fillStroke(fur, line, 2.6);
+  roundRect(-25, -116, 50, 30, 14); fillStroke('#b07c4c', line, 2.2);
+  ctx.fillStyle = line; ellipse(-8, -106, 2.6, 2); ctx.fill(); ellipse(8, -106, 2.6, 2); ctx.fill();
+  // mandarina en la cabeza
+  ellipse(0, -158, 11, 10); fillStroke('#ffa94d', '#c46a1a', 2);
+  ellipse(5, -168, 5, 2.6, -0.5); fillStroke('#7cc576', '#3f8a3a', 1.4);
+  // cara según cómo va el masaje
+  ctx.strokeStyle = '#2e1d10'; ctx.fillStyle = '#2e1d10'; ctx.lineWidth = 2.2;
+  const ex = 18, ey = -130;
+  if (mood === 'good' || mood === 'joy') {
+    ctx.beginPath(); ctx.arc(-ex, ey + 2, 4.5, Math.PI + 0.3, -0.3); ctx.moveTo(ex + 4.3, ey + 0.7); ctx.arc(ex, ey + 2, 4.5, -0.3, Math.PI + 0.3, true); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,130,160,0.55)'; ellipse(-30, -118, 7, 4); ctx.fill(); ellipse(30, -118, 7, 4); ctx.fill();
+  } else if (mood === 'fast') {
+    ctx.fillStyle = '#fff'; ellipse(-ex, ey, 6, 6.5); ctx.fill(); ctx.stroke(); ellipse(ex, ey, 6, 6.5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2e1d10'; ellipse(-ex, ey, 2.2, 2.4); ctx.fill(); ellipse(ex, ey, 2.2, 2.4); ctx.fill();
+    ctx.fillStyle = '#9fd3ff'; ctx.beginPath(); ctx.moveTo(40, -142); ctx.quadraticCurveTo(46, -130, 40, -128); ctx.quadraticCurveTo(34, -130, 40, -142); ctx.fill();
+  } else if (mood === 'dizzy') {
+    ctx.beginPath(); [-ex, ex].forEach(x => { ctx.moveTo(x - 4, ey - 4); ctx.lineTo(x + 4, ey + 4); ctx.moveTo(x + 4, ey - 4); ctx.lineTo(x - 4, ey + 4); }); ctx.stroke();
+  } else if (mood === 'yuck') {
+    ctx.beginPath(); ctx.moveTo(-ex - 5, ey); ctx.lineTo(-ex + 4, ey - 3); ctx.moveTo(ex + 5, ey); ctx.lineTo(ex - 4, ey - 3); ctx.stroke();
+    ctx.fillStyle = 'rgba(140,190,90,0.45)'; ellipse(-30, -118, 7, 4); ctx.fill(); ellipse(30, -118, 7, 4); ctx.fill();
+  } else {
+    // idle / lento: ojitos de punto, un poco aburrida
+    ellipse(-ex, ey, 3, 3.6); ctx.fill(); ellipse(ex, ey, 3, 3.6); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-ex - 5, ey - 7); ctx.lineTo(-ex + 4, ey - 6); ctx.moveTo(ex + 5, ey - 7); ctx.lineTo(ex - 4, ey - 6); ctx.stroke();
+  }
+  ctx.restore();
+
+  // estrellita guía que da vueltas sobre la tripa al ritmo ideal
+  const b = bellyCenter();
+  if (!c.result && state === 'playing') {
+    for (let k = 4; k >= 0; k--) {
+      const a = c.guide - k * 0.22;
+      ctx.globalAlpha = k ? 0.12 * (5 - k) : 1;
+      starPath(b.x + Math.cos(a) * b.r * 0.62, b.y + Math.sin(a) * b.r * 0.55, (k ? 6 : 9) * Math.min(1.3, C.s), a);
+      fillStroke('#ffe27a', k ? null : '#e8b84a', 1.5);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // caca
+  if (c.result && c.result !== 'boom') {
+    const k = Math.min(1, c.resultT / 0.5);
+    const px = C.cx + 82 * C.s, py = C.baseY - (1 - k * k) * 40 * C.s;
+    drawPoop(px, py, C.s * (0.6 + 0.4 * k), c.result, t);
+  }
+  if (c.result === 'boom' && c.resultT < 0.35) {
+    const r = 30 + c.resultT * 300;
+    ctx.globalAlpha = 1 - c.resultT / 0.35;
+    starPath(C.cx + 70 * C.s, C.baseY - 30 * C.s, r * C.s, 0.3); fillStroke('#ffd36e', '#ff8f6b', 3);
+    ctx.globalAlpha = 1;
+  }
+
+  // medidor de velocidad + barra de "ganas de caca"
+  if (state === 'playing') drawCapyGauge(C);
+}
+
+function drawCapyGauge(C) {
+  const c = capy, w = Math.min(250, W - 40), x = Math.max(C.portrait ? 20 : 200, Math.min(W - w - 20, C.cx - w / 2)), y = C.gaugeY;
+  const max = level.fast * 1.6;
+  const seg = (a, b) => [x + w * a / max, x + w * Math.min(b, max) / max];
+  const [s0, s1] = seg(0, level.slow), [g0, g1] = seg(level.slow, level.fast), [f0, f1] = seg(level.fast, max);
+  roundRect(x - 4, y - 4, w + 8, 52, 12); fillStroke('rgba(255,255,255,0.9)', '#f2a7c9', 2.5);
+  ctx.fillStyle = '#c9a27c'; ctx.fillRect(s0, y, s1 - s0, 16);
+  const rg = ctx.createLinearGradient(g0, 0, g1, 0); RAINBOW.slice(0, 6).forEach((col, i) => rg.addColorStop(i / 5, col));
+  ctx.fillStyle = rg; ctx.fillRect(g0, y, g1 - g0, 16);
+  ctx.fillStyle = '#ff9a9a'; ctx.fillRect(f0, y, f1 - f0, 16);
+  ctx.font = `bold 10px ${FONT}`; ctx.fillStyle = '#5d4a63'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('lento', (s0 + s1) / 2, y + 8.5); ctx.fillText('¡así!', (g0 + g1) / 2, y + 8.5); ctx.fillText('rápido', (f0 + f1) / 2, y + 8.5);
+  // aguja
+  const nx = x + w * Math.min(c.ema, max) / max;
+  ctx.beginPath(); ctx.moveTo(nx, y + 18); ctx.lineTo(nx - 6, y + 27); ctx.lineTo(nx + 6, y + 27); ctx.closePath(); fillStroke('#6d5aa8', null, 0);
+  ctx.fillRect(nx - 1.5, y - 3, 3, 21);
+  // progreso
+  roundRect(x + 22, y + 31, w - 26, 11, 5.5); fillStroke('#f3eaf7', '#d9c3ea', 1.5);
+  if (c.progress > 0) { roundRect(x + 22, y + 31, Math.max(11, (w - 26) * c.progress), 11, 5.5); fillStroke('#c8915a', null, 0); }
+  ctx.font = `13px ${FONT}`; ctx.textAlign = 'left'; ctx.fillText('💩', x - 1, y + 37);
+}
+
+/* ---------- Tirachinas: dibujo ---------- */
+function drawRainbowTarget(T, glow, t) {
+  ctx.save();
+  if (glow) { ctx.shadowColor = '#fff6a8'; ctx.shadowBlur = 18 + Math.sin(t * 10) * 6; }
+  for (let i = 0; i < T.n; i++) {
+    const r = T.R - T.t * (i + 0.5);
+    ctx.beginPath(); ctx.arc(T.x, T.y, r, Math.PI, Math.PI * 2);
+    ctx.strokeStyle = RAINBOW[i]; ctx.lineWidth = T.t; ctx.lineCap = 'butt'; ctx.stroke();
+  }
+  ctx.restore();
+  // contorno suave
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(T.x, T.y, T.R, Math.PI, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(T.x, T.y, T.rIn, Math.PI, Math.PI * 2); ctx.stroke();
+  // nubecitas en las patas del arcoíris
+  drawCloud(T.x - T.R + (T.R - T.rIn) / 2 - 28, T.y + 2, 0.55);
+  drawCloud(T.x + T.R - (T.R - T.rIn) / 2 - 22, T.y + 2, 0.55);
+}
+
+function drawSlingBack() {
+  const P = slingPouch(), wood = '#d9a066', line = '#8a5a35';
+  roundRect(P.x - 6, P.y + 10, 12, groundY - P.y - 10, 6); fillStroke(wood, line, 2.4);
+  ctx.save(); ctx.translate(P.x, P.y + 14); ctx.rotate(-0.45); roundRect(-5, -34, 10, 36, 5); fillStroke(wood, line, 2.4); ctx.restore();
+  ctx.save(); ctx.translate(P.x, P.y + 14); ctx.rotate(0.45); roundRect(-5, -34, 10, 36, 5); fillStroke(wood, line, 2.4); ctx.restore();
+}
+function slingForks() { const P = slingPouch(); return [{ x: P.x - 16, y: P.y - 14 }, { x: P.x + 16, y: P.y - 14 }]; }
+function drawSlingBands(front) {
+  if (sling.fly || sling.doneT >= 0) return;
+  const [a, b] = slingForks(), c = { x: player.x + 5, y: player.y - 32 };
+  ctx.strokeStyle = '#ff8fb8'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath();
+  if (front) { ctx.moveTo(b.x, b.y); ctx.lineTo(c.x, c.y); } else { ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y); }
+  ctx.stroke();
+}
+function drawTrajectory() {
+  if (!sling.aim) return;
+  const pull = sling.aim.pull, vx = -pull.x * POWER, vy = -pull.y * POWER;
+  if (Math.hypot(pull.x, pull.y) < 18) return;
+  const c = unicornCenter();
+  for (let i = 1; i <= 9; i++) {
+    const tt = i * 0.07;
+    ctx.globalAlpha = 1 - i / 11;
+    ellipse(c.x + vx * tt, c.y + vy * tt + 0.5 * SLING_G * tt * tt, 5.5, 5.5); fillStroke('#ffffff', '#e0609a', 2.2);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- Escena final: ¡súper ganador! ---------- */
+let finaleWorld = null;
+function buildFinaleWorld() {
+  finaleWorld = [];
+  const kinds = ['planet', 'heart', 'candy', 'rainbow', 'star', 'planet', 'cloud'];
+  for (let i = 0; i < 16; i++) finaleWorld.push({ kind: kinds[i % kinds.length], x: Math.random() * W * 1.6, y: 40 + Math.random() * (H - 80),
+    s: 0.6 + Math.random() * 0.9, k: 0.3 + Math.random() * 0.7, c: RAINBOW[i % RAINBOW.length], p: Math.random() * 6 });
+}
+function drawFinale(t) {
+  if (!finaleWorld) buildFinaleWorld();
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#b9a3ff'); g.addColorStop(0.5, '#ffb3d9'); g.addColorStop(1, '#ffe2a8');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 40; i++) {
+    const x = (i * 97.3 - t * 30 * (0.3 + (i % 3) * 0.2)) % (W + 20), y = (i * 61.7) % H;
+    ctx.fillStyle = `rgba(255,255,255,${0.4 + 0.4 * Math.sin(t * 3 + i)})`; starPath((x + W + 20) % (W + 20), y, 2 + (i % 3), i);
+    ctx.fill();
+  }
+  for (const o of finaleWorld) {
+    o.x -= 90 * o.k * (1 / 60);
+    if (o.x < -120) { o.x = W + 80 + Math.random() * 200; o.y = 40 + Math.random() * (H - 80); }
+    ctx.save(); ctx.translate(o.x, o.y + Math.sin(t * 1.5 + o.p) * 8); ctx.scale(o.s, o.s);
+    if (o.kind === 'planet') {
+      ellipse(0, 0, 30, 30); fillStroke(o.c, '#ffffff', 3);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 5; ellipse(0, 4, 48, 11, -0.25); ctx.stroke();
+      ctx.fillStyle = '#3d2440'; ellipse(-9, -3, 2.6, 3.2); ctx.fill(); ellipse(9, -3, 2.6, 3.2); ctx.fill();
+      ctx.strokeStyle = '#3d2440'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 2, 4, 0.2, Math.PI - 0.2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ellipse(-15, 5, 5, 3); ctx.fill(); ellipse(15, 5, 5, 3); ctx.fill();
+    } else if (o.kind === 'heart') { heart(0, 0, 16, o.c); }
+    else if (o.kind === 'candy') {
+      ellipse(0, 0, 16, 16); fillStroke('#ffffff', o.c, 3);
+      ctx.strokeStyle = o.c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 1.5); ctx.stroke();
+      roundRect(-2, 14, 4, 26, 2); fillStroke('#ffffff', '#d9c3ea', 1.5);
+    } else if (o.kind === 'rainbow') {
+      for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(0, 0, 40 - i * 7, Math.PI, Math.PI * 2); ctx.strokeStyle = RAINBOW[i]; ctx.lineWidth = 7; ctx.stroke(); }
+    } else if (o.kind === 'star') { starPath(0, 0, 16, t); fillStroke('#ffe27a', '#ffffff', 2.5); }
+    else drawCloud(-25, 0, 1);
+    ctx.restore();
+  }
+  // el súper ganador volando, con alas, cuerno de colores y pedos de purpurina
+  const ux = W * 0.42 + Math.sin(t * 0.8) * W * 0.08, uy = H * (H > W ? 0.58 : 0.82) + Math.sin(t * 2.2) * (H > W ? 18 : 10);
+  const u = { x: ux, y: uy, vy: Math.cos(t * 2.2) * 400, onGround: false, anim: t * 0.4, noShadow: true, wingT: t * 1.4 };
+  if (Math.random() < 0.5) {
+    particles.push({ x: ux - 30, y: uy - 38 + (Math.random() - 0.5) * 10, vx: -140 - Math.random() * 90, vy: (Math.random() - 0.5) * 50,
+      life: 1.2, max: 1.2, color: RAINBOW[(Math.random() * RAINBOW.length) | 0], r: 2.5 + Math.random() * 3.5, star: true, rot: Math.random() * 6 });
+  }
+  if (Math.random() < 0.012 && !floaters.length) floaters.push({ x: ux - 80, y: uy - 50, t: 0, text: '¡pfff! ✨' });
+  ctx.save(); const sc = H > W ? 1.5 : 1.25; ctx.translate(ux, uy); ctx.scale(sc, sc); ctx.translate(-ux, -uy);
+  drawUnicorn(u, 'rainbowWings', false);
+  ctx.restore();
+  drawParticles();
+  // titular
+  const ty = H > W ? H * 0.16 : 52;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let fs = 44; ctx.font = `bold ${fs}px ${FONT}`;
+  while (fs > 18 && ctx.measureText('¡SÚPER GANADOR! 🏆').width > W - 28) { fs -= 2; ctx.font = `bold ${fs}px ${FONT}`; }
+  ctx.lineWidth = 8; ctx.strokeStyle = '#ffffff'; ctx.strokeText('¡SÚPER GANADOR! 🏆', W / 2, ty);
+  ctx.fillStyle = '#e0609a'; ctx.fillText('¡SÚPER GANADOR! 🏆', W / 2, ty);
+  ctx.font = `bold 16px ${FONT}`; ctx.lineWidth = 5; ctx.strokeText('Has terminado Unicornio Kawaii 🦄✨', W / 2, ty + 38);
+  ctx.fillStyle = '#6d5aa8'; ctx.fillText('Has terminado Unicornio Kawaii 🦄✨', W / 2, ty + 38);
+  if (stateTime > winDelay() && Math.sin(t * 5) > -0.3) {
+    ctx.font = `bold 17px ${FONT}`; ctx.strokeText('↻ Toca para volver a empezar', W / 2, H - 34);
+    ctx.fillText('↻ Toca para volver a empezar', W / 2, H - 34);
+  }
+}
+
+// carta mágica que gana el unicornio
+function drawBrilliCard(x, y, rot, s) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s);
+  const g = ctx.createLinearGradient(-26, -36, 26, 36);
+  g.addColorStop(0, '#ffb3d9'); g.addColorStop(0.5, '#d9b8ff'); g.addColorStop(1, '#9fd3ff');
+  roundRect(-26, -36, 52, 72, 9); fillStroke(g, '#ffffff', 3);
+  roundRect(-26, -36, 52, 72, 9); fillStroke(null, '#c58ad6', 1.2);
+  starPath(0, -6, 14, 0.2); fillStroke('#ffe27a', '#e8b84a', 1.5);
+  ctx.font = `bold 11px ${FONT}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('BRILLI', 0, 22);
+  ctx.restore();
+}
+
+function drawWordSlots(x, y) {
+  const word = level.word, w = 24, h = 28, gap = 5;
+  for (let i = 0; i < word.length; i++) {
+    const sx = x + i * (w + gap);
+    const got = i < lettersDone, cur = i === lettersDone && state === 'playing';
+    roundRect(sx, y, w, h, 7); fillStroke(got ? RAINBOW[i % RAINBOW.length] : 'rgba(255,255,255,0.85)', cur ? '#e0609a' : '#c9a8e8', cur ? 3 : 2);
+    if (got) {
+      ctx.font = `bold 18px ${FONT}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(word[i], sx + w / 2, y + h / 2 + 1);
+    }
+  }
+}
+function hornChangeTime() { return level.mode === 'hanoi' ? level.discs * 0.3 + 0.2 : 0.3; }
+
+function drawDisc(cx, y, w, h, color, face) {
+  roundRect(cx - w / 2, y - h, w, h, h / 2);
+  fillStroke(color, '#5d4a63', 2.2);
+  // brillo
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'; roundRect(cx - w / 2 + h * 0.4, y - h + 3, w - h * 0.8, h * 0.28, h * 0.14); ctx.fill();
+  if (face && w > 34) {
+    // carita kawaii (clara sobre los discos oscuros)
+    const v = parseInt(color.slice(1, 3), 16);
+    const fc = v < 0x70 ? '#ffffff' : '#3d2440';
+    ctx.fillStyle = fc;
+    ellipse(cx - 5, y - h * 0.48, 1.7, 2.1); ctx.fill(); ellipse(cx + 5, y - h * 0.48, 1.7, 2.1); ctx.fill();
+    ctx.strokeStyle = fc; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(cx, y - h * 0.42, 2, 0.25, Math.PI - 0.25); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,140,170,0.5)'; ellipse(cx - 9, y - h * 0.32, 2.4, 1.4); ctx.fill(); ellipse(cx + 9, y - h * 0.32, 2.4, 1.4); ctx.fill();
+  }
+}
+
+function discColor(d, slot) {
+  // en blanco y negro mientras se juega; al ganar se pinta de abajo arriba
+  const colored = state === 'win' && stateTime > slot * 0.3;
+  if (colored) return RAINBOW[(level.discs - d) % RAINBOW.length];
+  const greys = ['#3a3a3a', '#5a5a5a', '#7c7c7c', '#a0a0a0', '#c4c4c4', '#dedede'];
+  return greys[Math.min(greys.length - 1, Math.round((level.discs - d) * (greys.length - 1) / Math.max(1, level.discs - 1)))];
+}
+
+function drawHanoi(t) {
+  const L = hanoiLayout();
+  for (let i = 0; i < 3; i++) {
+    const x = L.pegX(i);
+    // base
+    roundRect(x - L.maxW / 2 - 4, L.baseY - 6, L.maxW + 8, 12, 6); fillStroke('#f6e6ff', '#b9a3ff', 2.2);
+    // palo
+    roundRect(x - 5, L.baseY - L.pegH, 10, L.pegH, 5); fillStroke('#fff4fb', '#b9a3ff', 2.2);
+    ellipse(x, L.baseY - L.pegH, 7, 7); fillStroke('#ffd6ea', '#b9a3ff', 2);
+    // destino: estrella encima del último palo
+    if (i === 2) {
+      const sy = L.baseY - L.pegH - 20 + Math.sin(t * 3) * 3;
+      starPath(x, sy, 11, t * 0.6); fillStroke('#ffe27a', '#e8b84a', 1.8);
+    }
+    // discos
+    towers[i].forEach((d, slot) => {
+      drawDisc(x, L.baseY - 6 - slot * L.discH, L.discW(d), L.discH - 1, discColor(d, i === 2 ? slot : 99), i === 2 || state !== 'win');
+    });
+  }
+  if (held) {
+    const x = L.pegX(held.from) + (held.wiggle > 0 ? Math.sin(held.wiggle * 60) * 6 : 0);
+    const y = L.baseY - L.pegH - 26 + Math.sin(t * 5) * 2.5;
+    ctx.fillStyle = 'rgba(80,60,90,0.12)'; ellipse(x, L.baseY - L.pegH - 8, L.discW(held.d) * 0.4, 3); ctx.fill();
+    drawDisc(x, y, L.discW(held.d), L.discH - 1, discColor(held.d, 99), true);
+  }
+}
+
+// rayo en zigzag desde la punta del cuerno hasta la sirena
+function drawRays() {
+  for (const r of rays) {
+    const a = r.life / r.max;
+    const dx = r.bx - r.ax, dy = r.by - r.ay, len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len, steps = Math.max(4, Math.round(len / 28));
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps, j = (i === 0 || i === steps) ? 0 : Math.sin(r.seed + i * 2.3 + r.life * 40) * 9;
+      pts.push([r.ax + dx * k + nx * j, r.ay + dy * k + ny * j]);
+    }
+    const path = () => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); };
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.globalAlpha = a * 0.5; path(); ctx.strokeStyle = '#ff9ec7'; ctx.lineWidth = 12; ctx.stroke();
+    ctx.globalAlpha = a; path(); ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 6; ctx.stroke();
+    path(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    const a = Math.max(0, p.life / p.max);
+    ctx.globalAlpha = p.star ? Math.min(1, a * 2) : a;
+    ctx.fillStyle = p.color;
+    if (p.blob) { ellipse(p.x, p.y, p.r, p.r * 0.85); ctx.fill(); }
+    else { starPath(p.x, p.y, p.r, p.rot || 0); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floaters) {
+    ctx.globalAlpha = 1 - f.t / 0.9;
+    ctx.font = `bold 20px ${FONT}`;
+    ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.strokeText(f.text, f.x, f.y);
+    ctx.fillStyle = '#e0609a'; ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* =========================================================
+   DIBUJO: interfaz
+   ========================================================= */
+function drawHUD() {
+  const x = 14, y = 14;
+  ctx.font = `bold 20px ${FONT}`;
+  const label = level.mode === 'hanoi' ? `Movimientos: ${moves}`
+    : level.mode === 'grid' ? (lettersDone < level.word.length ? `Tabla del ${currentTable()}` : '¡Palabra completa!')
+    : level.mode === 'capy' ? 'Masaje de tripa'
+    : level.mode === 'sling' ? `Arcoíris ${Math.min(sling ? sling.round + 1 : 1, level.rounds.length)} / ${level.rounds.length}`
+    : `Sirenas: ${score} / ${level.goal}`;
+  const tw = ctx.measureText(label).width;
+  roundRect(x, y, tw + 34, 38, 19); fillStroke('rgba(255,255,255,0.88)', '#f2a7c9', 2.5);
+  ctx.fillStyle = '#8a4f7d'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, x + 17, y + 20);
+  if (level.lives) {
+    // vidas: corazones grandes
+    for (let i = 0; i < level.lives; i++) {
+      heart(x + 16 + i * 30, y + 60, 11, i < lives ? '#ff6fa8' : 'rgba(255,255,255,0.8)');
+    }
+  } else if (level.mode === 'grid') {
+    drawWordSlots(x + 2, y + 46);
+  } else if (level.mode === 'sling') {
+    ctx.font = `bold 13px ${FONT}`; ctx.fillStyle = '#9a7a95'; ctx.textAlign = 'left';
+    ctx.fillText(`Lanzamientos: ${sling ? sling.tries : 0}`, x + 6, y + 54);
+  } else if (level.mode === 'hanoi') {
+    ctx.font = `bold 13px ${FONT}`; ctx.fillStyle = '#9a7a95'; ctx.textAlign = 'left';
+    ctx.fillText(`Se puede en ${minMoves()} ⭐`, x + 6, y + 54);
+  } else {
+    // barra de progreso con corazones
+    const n = level.goal, hw = 15, startX = x + 4;
+    for (let i = 0; i < n; i++) {
+      heart(startX + i * hw + 7, y + 56, 6, i < score ? '#ff8fbd' : 'rgba(255,255,255,0.8)');
+    }
+  }
+  // nivel
+  ctx.font = `bold 16px ${FONT}`; ctx.textAlign = 'right';
+  const lt = level.title;
+  const lw2 = ctx.measureText(lt).width;
+  roundRect(W - 14 - lw2 - 26, y, lw2 + 26, 32, 16); fillStroke('rgba(255,255,255,0.88)', '#b9a3ff', 2.5);
+  ctx.fillStyle = '#6d5aa8'; ctx.fillText(lt, W - 27, y + 17);
+}
+function heart(x, y, r, color) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + r * 0.9);
+  ctx.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.7, y - r * 1.4, x, y - r * 0.5);
+  ctx.bezierCurveTo(x + r * 0.7, y - r * 1.4, x + r * 1.6, y - r * 0.2, x, y + r * 0.9);
+  fillStroke(color, '#f2a7c9', 1.5);
+}
+
+function card(lines, accent) {
+  const cw = Math.min(W - 40, 420);
+  const ch = 40 + lines.reduce((s, l) => s + l.size * 1.45, 0);
+  // centrada, pero sin tapar el contador (arriba) ni el unicornio (izquierda)
+  const cx = Math.min(Math.max((W - cw) / 2, 165), W - cw - 10);
+  const cy = Math.max(state === 'title' ? 20 : 78, Math.min(groundY - ch - 110, (groundY - ch) / 2 - 20));
+  ctx.fillStyle = 'rgba(255,240,248,0.35)'; ctx.fillRect(0, 0, W, H);
+  roundRect(cx, cy, cw, ch, 26); fillStroke('rgba(255,255,255,0.95)', accent, 4);
+  starPath(cx + 22, cy + 22, 9, 0.3); fillStroke('#ffe27a', '#e8b84a', 1.5);
+  starPath(cx + cw - 22, cy + 22, 9, -0.3); fillStroke('#ffe27a', '#e8b84a', 1.5);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let ty = cy + 24;
+  for (const l of lines) {
+    ty += l.size * 0.75;
+    ctx.font = `${l.bold ? 'bold ' : ''}${l.size}px ${FONT}`;
+    ctx.fillStyle = l.color || '#8a4f7d';
+    ctx.fillText(l.text, cx + cw / 2, ty);
+    ty += l.size * 0.7;
+  }
+  return { cx, cy, cw, ch };
+}
+
+function drawOverlay(t) {
+  const blink = Math.sin(t * 5) > -0.3;
+  level1Btn = null;
+  const verb = level.mode === 'shoot' ? 'eliminado' : 'saltado';
+  const hasNext = levelIndex + 1 < LEVELS.length;
+  if (state === 'title') {
+    const r = card([
+      { text: 'Unicornio Kawaii', size: 30, bold: true, color: '#e0609a' },
+      { text: `${level.title}: ${level.goalText}`, size: 19, bold: true },
+      ...level.intro.map(t => ({ text: t, size: 14, color: '#9a7a95' })),
+      { text: blink ? '▶ Toca para empezar' : ' ', size: 18, bold: true, color: '#6d5aa8' }
+    ], '#ff9ec7');
+    if (levelIndex > 0) {
+      // botón para volver a jugar el nivel 1
+      ctx.font = `bold 14px ${FONT}`;
+      const label = '↺ Jugar nivel 1', bw = ctx.measureText(label).width + 26, bh = 30;
+      const bx = r.cx + r.cw / 2 - bw / 2, by = r.cy + r.ch + 10;
+      roundRect(bx, by, bw, bh, 15); fillStroke('rgba(255,255,255,0.95)', '#b9a3ff', 2.5);
+      ctx.fillStyle = '#6d5aa8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + bw / 2, by + bh / 2 + 1);
+      level1Btn = { x: bx - 6, y: by - 6, w: bw + 12, h: bh + 12 };
+    }
+  } else if (state === 'dead') {
+    const capyFail = level.mode === 'capy' && capy ? (capy.result === 'boom'
+      ? ['¡BOOM! 💥', 'Has ido demasiado rápido y la caca ha explotado']
+      : ['¡Puaj! 🤢', 'Has ido muy despacio: caca marrón y apestosa']) : null;
+    card([
+      { text: capyFail ? capyFail[0] : '¡Oh, no!', size: 30, bold: true, color: '#e0609a' },
+      { text: capyFail ? capyFail[1] : `Has ${verb} ${score} de ${level.goal} sirenas`, size: capyFail ? 15 : 18, bold: true },
+      { text: stateTime > 0.45 && blink ? '↻ Toca para reintentar' : ' ', size: 18, bold: true, color: '#6d5aa8' }
+    ], '#b9a3ff');
+  } else if (state === 'win') {
+    if (level.final) return;
+    if (stateTime < winDelay()) return;
+    const perfect = level.mode === 'hanoi' && moves === minMoves();
+    card([
+      { text: hasNext ? '¡Nivel superado!' : '¡Juego superado!', size: 32, bold: true, color: '#e0609a' },
+      { text: level.mode === 'hanoi' ? `¡Torre movida en ${moves} movimientos!`
+          : level.mode === 'grid' ? `¡Has descubierto la palabra ${level.word}!`
+          : level.mode === 'capy' ? '¡La capibara está feliz!'
+          : `¡Has ${verb} las ${level.goal} sirenas!`, size: 18, bold: true },
+      ...(perfect ? [{ text: '¡Perfecto, el mínimo posible! ⭐', size: 15, bold: true, color: '#6d5aa8' }] : []),
+      ...(level.reward || ['Pronto habrá más niveles ✨']).map(t => ({ text: t, size: 15, bold: true, color: '#c58a1a' })),
+      { text: stateTime > 0.45 && blink ? (hasNext ? `▶ Toca para ir al ${LEVELS[levelIndex + 1].title}` : '↻ Toca para jugar otra vez') : ' ', size: 18, bold: true, color: '#6d5aa8' }
+    ], '#ffd36e');
+  }
+}
+let level1Btn = null;
+
+/* =========================================================
+   BUCLE PRINCIPAL (requestAnimationFrame + delta time)
+   ========================================================= */
+let last = performance.now(), clock = 0;
+function clockNow() { return clock; }
+function frame(now) {
+  let dt = (now - last) / 1000; last = now;
+  if (dt > 1 / 30) dt = 1 / 30;            // evita saltos tras cambiar de pestaña
+  if (dt < 0) dt = 0;
+  clock += dt;
+  update(dt);
+
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+  if (state === 'win' && level.final && stateTime > 1.3) { drawFinale(clock); requestAnimationFrame(frame); return; }
+  ctx.save();
+  if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  drawBackground(clock);
+  for (const o of obstacles) drawMermaid(o);
+  if (level.mode === 'hanoi' && state !== 'title') drawHanoi(clock);
+  if (level.mode === 'grid' && state !== 'title') drawGrid(clock);
+  if (level.mode === 'capy' && capy) drawCapy(clock);
+  const slingOn = level.mode === 'sling' && sling && state !== 'title';
+  if (slingOn) { drawRainbowTarget(rainbowTarget(), sling.doneT >= 0 || state === 'win', clock); drawSlingBack(); drawSlingBands(false); }
+  if (level.mode === 'grid' && state === 'win') {
+    const k = Math.min(1, stateTime / 0.6);
+    drawBrilliCard(player.x + 12, player.y - 150 - k * 10 + Math.sin(clock * 3) * 4, Math.sin(clock * 2) * 0.12, 0.4 + 0.8 * k);
+  }
+  const pal = currentPalette();
+  // parpadea mientras es invulnerable tras perder una vida
+  if (!(invuln > 0 && state === 'playing' && Math.floor(clock * 12) % 2)) drawUnicorn(player, pal, state === 'dead' && (level.mode === 'jump' || level.mode === 'shoot'));
+  if (slingOn) { drawSlingBands(true); drawTrajectory(); }
+  drawRays();
+  drawParticles();
+  ctx.restore();
+  if (state !== 'title') drawHUD();
+  drawOverlay(clock);
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 150));
+document.addEventListener('visibilitychange', () => { last = performance.now(); });
+
+player = new Unicorn();
+resize();
+requestAnimationFrame((t) => { last = t; frame(t); });
+
+// Acceso para depuración/pruebas desde la consola
+window.unicornGame = {
+  get state() { return state; }, get score() { return score; }, get obstacles() { return obstacles; },
+  get player() { return player; }, get lives() { return lives; }, get levelIndex() { return levelIndex; },
+  get scale() { return scale; }, get sling() { return sling; }, rainbowTarget, unicornCenter, slingPouch, get capy() { return capy; }, capyLayout, bellyCenter, get grid() { return grid; }, get lettersDone() { return lettersDone; }, gridLayout,
+  get towers() { return towers; }, get moves() { return moves; }, hanoiTap, hanoiLayout,
+  press, goToLevel, mermaidCenter, LEVELS, PALETTES
+};
+})();
+</script>
+</body>
+</html>
