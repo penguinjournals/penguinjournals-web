@@ -47,6 +47,11 @@
   .giveup { background: #eee; color: var(--muted); }
   .msg { min-height: 24px; margin-top: 14px; font-size: 15px; }
   .msg.good { color: var(--ok); } .msg.warn { color: var(--bad); }
+  .mode { display: flex; background: #e9e5dc; border-radius: 12px; padding: 4px; margin-bottom: 14px; }
+  .mode button { flex: 1; background: transparent; color: var(--muted); padding: 8px 10px; font-size: 15px; border-radius: 9px; }
+  .mode button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+  .clue { font-weight: 700; color: var(--hint); margin-left: 10px; font-family: ui-monospace, Menlo, monospace; white-space: pre; }
+  .clue:empty { display: none; }
   .rules { margin-top: 18px; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .bump { animation: bump .35s; }
   @keyframes bump { 50% { transform: scale(1.04); } }
@@ -86,6 +91,11 @@
     </div>
   </header>
 
+  <div class="mode" role="group" aria-label="Dificultad">
+    <button data-mode="easy">🙂 Fácil</button>
+    <button data-mode="expert">🔥 Experto</button>
+  </div>
+
   <div class="card" id="card">
     <div class="top">
       <div>
@@ -111,15 +121,15 @@
     </div>
 
     <div class="field">
-      <label for="ps">Past simple</label>
+      <label for="ps"><span>Past simple<span class="clue" id="clue-ps"></span></span></label>
       <div class="row"><input id="ps" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="hint" title="Pista" aria-label="Pista" data-for="ps">💡<span class="txt">Pista</span></button></div>
     </div>
     <div class="field">
-      <label for="pp">Past participle</label>
+      <label for="pp"><span>Past participle<span class="clue" id="clue-pp"></span></span></label>
       <div class="row"><input id="pp" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="hint" title="Pista" aria-label="Pista" data-for="pp">💡<span class="txt">Pista</span></button></div>
     </div>
     <div class="field">
-      <label for="es">Traducción <small>(opcional, sin penalización)</small></label>
+      <label for="es"><span>Traducción<span class="clue" id="clue-es"></span></span> <small>(opcional)</small></label>
       <div class="row"><input id="es" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="hint" title="Pista" aria-label="Pista" data-for="es">💡<span class="txt">Pista</span></button></div>
     </div>
 
@@ -141,8 +151,9 @@
 
   <div class="rules">
     Cada letra equivocada en inglés, cada 💡 pista y «Ver solución» (2 fallos) dibujan una parte del ahorcado.
-    Con 10 fallos se acaba la partida. Verbo sin fallos: <b>+10</b> · con fallos: <b>+5</b> · traducción correcta: <b>+3</b>.
+    La traducción es opcional y no penaliza. Con 10 fallos se acaba la partida. Verbo sin fallos: <b>+10</b> · con fallos: <b>+5</b> · traducción correcta: <b>+3</b>.
     Cada 5 verbos seguidos sin fallos borras una parte del dibujo.
+    En modo <b>fácil</b> ves la primera y la última letra de cada respuesta; en <b>experto</b>, nada. Cada modo tiene su propio récord.
   </div>
 </main>
 
@@ -211,10 +222,33 @@ DATA.forEach(([pattern, list]) => list.forEach(([inf, ps, pp, es]) => VERBS.push
   pattern, inf, ps: ps.split("|"), pp: pp.split("|"), esText: es, es: spanishOptions(es),
 })));
 
-const best = {
-  get() { try { return +localStorage.getItem("verbs-record") || 0; } catch { return 0; } },
-  set(v) { try { localStorage.setItem("verbs-record", v); } catch {} },
+// Guardado en el navegador: dificultad elegida y un récord por dificultad.
+const saved = {
+  get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
+let mode = saved.get("verbs-mode", "easy") === "expert" ? "expert" : "easy";
+const best = {
+  get: () => +saved.get("verbs-record-" + mode, 0) || 0,
+  set: v => saved.set("verbs-record-" + mode, v),
+};
+
+// Modo fácil: primera y última letra, con un hueco por cada letra que falta.
+function clue(word) {
+  const c = [...word];
+  return c.map((ch, i) => i === 0 || i === c.length - 1 || !/\p{L}/u.test(ch) ? ch : "_").join(" ");
+}
+function showClues() {
+  const words = { ps: cur.ps[0], pp: cur.pp[0], es: cur.esText.split(/[,/]/)[0].replace(/\(se\)/, "").trim() };
+  for (const id of ["ps", "pp", "es"]) $("clue-" + id).textContent = mode === "easy" ? clue(words[id]) : "";
+}
+
+function setMode(m) {
+  mode = m; saved.set("verbs-mode", m);
+  document.querySelectorAll(".mode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+  game.best = best.get();
+  newGame();
+}
 
 let deck = [], retry = [], cur = null, sinceRetry = 0;
 let verbHelp = false, done = false, wrongNow = {};
@@ -238,6 +272,7 @@ function nextVerb() {
   $("verb").textContent = cur.inf;
   $("verb").classList.remove("bump"); void $("verb").offsetWidth; $("verb").classList.add("bump");
   $("pattern").textContent = "";
+  showClues();
   for (const id of ["ps", "pp", "es"]) { const i = $(id); i.value = ""; i.className = ""; i.disabled = false; }
   document.querySelectorAll(".hint").forEach(b => b.disabled = false);
   setMsg("", "");
@@ -395,8 +430,13 @@ $("giveup").onclick = giveUp;
 $("next").onclick = () => { if (done) nextVerb(); else finish(); };
 $("again").onclick = newGame;
 $("max").textContent = MAX_STEPS;
+document.querySelectorAll(".mode button").forEach(b => b.onclick = () => {
+  if (b.dataset.mode === mode) return;
+  if (game.score > 0 && !game.over && !confirm("Si cambias de dificultad empezará una partida nueva. ¿Seguir?")) return;
+  setMode(b.dataset.mode);
+});
 
-newGame();
+setMode(mode);
 </script>
 </body>
 </html>
