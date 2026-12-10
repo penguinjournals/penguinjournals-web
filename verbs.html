@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verbos irregulares – juego</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #fff; --ink: #1d1d1f; --muted: #6b6b70; --line: #d9d6cf;
+    --ok: #1f9d55; --ok-bg: #e5f6ec; --bad: #c0392b; --accent: #e07a1f; --hint: #8a5cf6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  .stats { display: flex; gap: 14px; font-size: 14px; color: var(--muted); }
+  .stats b { color: var(--ink); font-size: 16px; }
+  .card { background: var(--card); border-radius: 18px; padding: 28px 24px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .verb { font-size: 48px; font-weight: 800; margin: 4px 0 6px; }
+  .pattern { min-height: 22px; font-size: 14px; color: var(--hint); }
+  .field { margin-top: 18px; }
+  .field label { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  .field label small { font-weight: 400; color: var(--muted); }
+  .row { display: flex; gap: 8px; }
+  input { flex: 1; font-size: 22px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 12px; outline: none; background: #fff; transition: border-color .15s, background .15s; }
+  input:focus { border-color: var(--accent); }
+  input.ok { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); font-weight: 700; }
+  input.revealed { border-color: var(--bad); background: #fdecea; color: var(--bad); }
+  button { font: inherit; cursor: pointer; border: none; border-radius: 12px; padding: 12px 16px; font-size: 16px; font-weight: 600; }
+  .hint { background: #efe9fe; color: var(--hint); white-space: nowrap; }
+  .hint:disabled { opacity: .35; cursor: default; }
+  .actions { display: flex; gap: 10px; margin-top: 26px; }
+  .next { flex: 1; background: var(--accent); color: #fff; }
+  .next:disabled { background: #e8c8a8; cursor: default; }
+  .giveup { background: #eee; color: var(--muted); }
+  .msg { min-height: 24px; margin-top: 14px; font-size: 15px; }
+  .msg.good { color: var(--ok); } .msg.warn { color: var(--bad); }
+  input { min-width: 0; width: 100%; }
+  .hint .txt { margin-left: 4px; }
+  @media (max-width: 480px) {
+    main { padding: 14px 10px 32px; }
+    header { flex-direction: column; align-items: flex-start; gap: 6px; }
+    .stats { width: 100%; justify-content: space-between; }
+    .card { padding: 20px 16px; border-radius: 14px; }
+    .verb { font-size: 40px; }
+    .field { margin-top: 14px; }
+    input { font-size: 20px; padding: 10px 12px; }
+    .hint { padding: 10px 12px; }
+    .hint .txt { display: none; }
+    .actions { margin-top: 20px; }
+  }
+  .bump { animation: bump .35s; }
+  @keyframes bump { 50% { transform: scale(1.04); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Verbos irregulares</h1>
+    <div class="stats">
+      <span>Aciertos <b id="sOk">0</b></span>
+      <span>Con pista <b id="sHint">0</b></span>
+      <span>Racha <b id="sStreak">0</b></span>
+    </div>
+  </header>
+
+  <div class="card" id="card">
+    <div class="label">Infinitive</div>
+    <div class="verb" id="verb">–</div>
+    <div class="pattern" id="pattern"></div>
+
+    <div class="field">
+      <label for="ps">Past simple</label>
+      <div class="row"><input id="ps" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="hint" title="Pista" aria-label="Pista" data-for="ps">💡<span class="txt">Pista</span></button></div>
+    </div>
+    <div class="field">
+      <label for="pp">Past participle</label>
+      <div class="row"><input id="pp" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="hint" title="Pista" aria-label="Pista" data-for="pp">💡<span class="txt">Pista</span></button></div>
+    </div>
+    <div class="field">
+      <label for="es">Traducción <small>(opcional)</small></label>
+      <div class="row"><input id="es" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="hint" title="Pista" aria-label="Pista" data-for="es">💡<span class="txt">Pista</span></button></div>
+    </div>
+
+    <div class="msg" id="msg"></div>
+    <div class="actions">
+      <button class="giveup" id="giveup">Ver solución</button>
+      <button class="next" id="next" disabled>Siguiente ➜</button>
+    </div>
+  </div>
+</main>
+
+<script>
+// [patrón, [infinitivo, past simple, past participle, español], ...]
+// Formas alternativas separadas por "|" (la primera es la que se muestra en las pistas).
+const DATA = [
+  ["Las tres formas iguales", [
+    ["Cost","Cost","Cost","costar"], ["Cut","Cut","Cut","cortar"], ["Hit","Hit","Hit","golpear, pegar"],
+    ["Hurt","Hurt","Hurt","hacer daño, doler"], ["Put","Put","Put","poner"], ["Read","Read","Read","leer"], ["Shut","Shut","Shut","cerrar"]]],
+  ["Pasado y participio en -ought / -aught", [
+    ["Bring","Brought","Brought","traer"], ["Buy","Bought","Bought","comprar"], ["Catch","Caught","Caught","coger, atrapar"],
+    ["Fight","Fought","Fought","luchar, pelear"], ["Teach","Taught","Taught","enseñar"], ["Think","Thought","Thought","pensar"]]],
+  ["La -d final cambia a -t", [
+    ["Build","Built","Built","construir"], ["Lend","Lent","Lent","prestar"], ["Send","Sent","Sent","enviar"], ["Spend","Spent","Spent","gastar / pasar"]]],
+  ["Pasado y participio terminan en -t", [
+    ["Burn","Burnt|Burned","Burnt|Burned","quemar"], ["Dream","Dreamt|Dreamed","Dreamt|Dreamed","soñar"], ["Feel","Felt","Felt","sentir(se)"],
+    ["Learn","Learnt|Learned","Learnt|Learned","aprender"], ["Leave","Left","Left","irse / dejar / salir"], ["Lose","Lost","Lost","perder"],
+    ["Mean","Meant","Meant","significar / querer decir"], ["Sleep","Slept","Slept","dormir"], ["Smell","Smelt|Smelled","Smelt|Smelled","oler"]]],
+  ["Pasado y participio terminan en -d", [
+    ["Have","Had","Had","tener / haber"], ["Hear","Heard","Heard","oír"], ["Make","Made","Made","hacer, fabricar"], ["Pay","Paid","Paid","pagar"],
+    ["Say","Said","Said","decir"], ["Sell","Sold","Sold","vender"], ["Tell","Told","Told","contar, decir"]]],
+  ["Solo cambia la vocal (pasado = participio)", [
+    ["Find","Found","Found","encontrar"], ["Get","Got","Got","conseguir, obtener"], ["Meet","Met","Met","conocer / quedar"],
+    ["Shoot","Shot","Shot","disparar"], ["Sit","Sat","Sat","sentar(se)"], ["Stand","Stood","Stood","estar de pie / levantarse"],
+    ["Stick","Stuck","Stuck","pegar, adherir"], ["Win","Won","Won","ganar"]]],
+  ["El participio vuelve a ser igual que el infinitivo", [
+    ["Become","Became","Become","convertirse / llegar a ser"], ["Come","Came","Come","venir"], ["Run","Ran","Run","correr"]]],
+  ["Vocales i → a → u", [
+    ["Begin","Began","Begun","empezar, comenzar"], ["Drink","Drank","Drunk","beber"], ["Ring","Rang","Rung","sonar / llamar"],
+    ["Sing","Sang","Sung","cantar"], ["Swim","Swam","Swum","nadar"]]],
+  ["Pasado en -ew, participio en -own / -awn", [
+    ["Blow","Blew","Blown","soplar"], ["Draw","Drew","Drawn","dibujar"], ["Fly","Flew","Flown","volar"],
+    ["Grow","Grew","Grown","crecer"], ["Know","Knew","Known","saber / conocer"], ["Throw","Threw","Thrown","tirar, lanzar"]]],
+  ["Participio = pasado + -(e)n", [
+    ["Bite","Bit","Bitten","morder"], ["Break","Broke","Broken","romper"], ["Forget","Forgot","Forgotten","olvidar"],
+    ["Hide","Hid","Hidden","esconder(se)"], ["Speak","Spoke","Spoken","hablar"], ["Steal","Stole","Stolen","robar"], ["Wake","Woke","Woken","despertar(se)"]]],
+  ["Participio = infinitivo + -(e)n, con el pasado distinto", [
+    ["Drive","Drove","Driven","conducir"], ["Eat","Ate","Eaten","comer"], ["Fall","Fell","Fallen","caer(se)"], ["Give","Gave","Given","dar"],
+    ["Ride","Rode","Ridden","montar"], ["See","Saw","Seen","ver"], ["Take","Took","Taken","coger, tomar / llevar"], ["Write","Wrote","Written","escribir"]]],
+  ["Únicos (hay que aprenderlos de memoria)", [
+    ["Be","Was, were|Was/were|Was were|Were, was|Was|Were","Been","ser / estar"], ["Can","Could","Been able to","poder"],
+    ["Do","Did","Done","hacer"], ["Go","Went","Gone","ir"], ["Lie","Lay","Lain","tumbarse, yacer"], ["Wear","Wore","Worn","llevar puesto / vestir"]]],
+];
+
+const $ = id => document.getElementById(id);
+const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
+
+// Traducciones aceptadas: cada opción separada por "," o "/", con y sin "(se)".
+function spanishOptions(text) {
+  const out = new Set();
+  for (let p of text.split(/[,/]/)) {
+    p = p.trim(); if (!p) continue;
+    const base = p.replace(/\(se\)/, "").trim();
+    out.add(norm(base));
+    if (p.includes("(se)")) out.add(norm(base + "se"));
+  }
+  return [...out];
+}
+
+const VERBS = [];
+DATA.forEach(([pattern, list], pi) => list.forEach(([inf, ps, pp, es]) => VERBS.push({
+  pi, pattern, inf,
+  ps: ps.split("|"), pp: pp.split("|"), esText: es, es: spanishOptions(es),
+})));
+
+let deck = [], retry = [], cur = null, usedHelp = false, done = false, sinceRetry = 0;
+const stats = { ok: 0, hint: 0, streak: 0 };
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+function pick() {
+  const pool = VERBS;
+  // Los verbos fallados vuelven a salir al cabo de unas cuantas preguntas.
+  if (retry.length && sinceRetry >= 3) { sinceRetry = 0; return retry.shift(); }
+  sinceRetry++;
+  if (!deck.length) deck = shuffle(pool.slice());
+  let v = deck.pop();
+  if (cur && v === cur && deck.length) { deck.unshift(v); v = deck.pop(); }
+  return v;
+}
+
+function nextVerb() {
+  cur = pick(); usedHelp = false; done = false;
+  $("verb").textContent = cur.inf;
+  $("verb").classList.remove("bump"); void $("verb").offsetWidth; $("verb").classList.add("bump");
+  $("pattern").textContent = "";
+  for (const id of ["ps", "pp", "es"]) { const i = $(id); i.value = ""; i.className = ""; i.disabled = false; }
+  document.querySelectorAll(".hint").forEach(b => b.disabled = false);
+  $("msg").textContent = ""; $("msg").className = "msg";
+  $("next").disabled = true;
+  $("ps").focus();
+}
+
+const answers = id => id === "es" ? cur.es : cur[id].map(norm);
+const isRight = id => answers(id).includes(norm($(id).value));
+
+function check(id) {
+  const ok = isRight(id);
+  $(id).classList.toggle("ok", ok);
+  if (ok) $(id).value = id === "es" ? $(id).value : (cur[id].find(a => norm(a) === norm($(id).value)));
+  $(id).parentElement.querySelector(".hint").disabled = ok;
+  if (ok && id !== "es") moveOn(id);
+  update();
+}
+
+function moveOn(id) {
+  const order = ["ps", "pp", "es"];
+  const nxt = order.slice(order.indexOf(id) + 1).find(f => !$(f).classList.contains("ok"));
+  if (nxt) $(nxt).focus();
+}
+
+function update() {
+  if (done) return;
+  const eng = isRight("ps") && isRight("pp");
+  $("next").disabled = !eng;
+  if (eng) {
+    const es = isRight("es");
+    $("msg").className = "msg good";
+    $("msg").textContent = es ? "¡Perfecto! Pulsa Enter para seguir." :
+      "¡Bien! Si quieres, escribe la traducción. Enter para seguir.";
+  }
+}
+
+// Pista: muestra la siguiente letra correcta (y el patrón del verbo).
+function hint(id) {
+  if (isRight(id)) return;
+  if (id !== "es") usedHelp = true; // la traducción es opcional: su pista no penaliza
+  $("pattern").textContent = "Patrón: " + cur.pattern;
+  const target = id === "es" ? cur.esText.split(/[,/]/)[0].replace(/\(se\)/, "").trim() : cur[id][0];
+  const typed = $(id).value;
+  let n = 0;
+  while (n < typed.length && n < target.length && norm(typed[n]) === norm(target[n])) n++;
+  $(id).value = target.slice(0, n + 1);
+  $(id).focus();
+  check(id);
+}
+
+function finish() {
+  if (done) return;
+  done = true;
+  const es = isRight("es");
+  if (usedHelp) { stats.hint++; stats.streak = 0; retry.push(cur); }
+  else { stats.ok++; stats.streak++; }
+  render();
+  if (es) return nextVerb();
+  // La traducción no cuenta, pero se le enseña antes de pasar al siguiente.
+  $("es").value = cur.esText; $("es").className = "revealed";
+  document.querySelectorAll(".hint").forEach(b => b.disabled = true);
+  $("msg").className = "msg good";
+  $("msg").textContent = "¡Bien! Así se traduce. Enter para seguir.";
+  $("next").focus();
+}
+
+function giveUp() {
+  if (done) return;
+  usedHelp = true;
+  $("pattern").textContent = "Patrón: " + cur.pattern;
+  for (const id of ["ps", "pp"]) {
+    if (!isRight(id)) { $(id).value = cur[id][0]; $(id).className = "revealed"; }
+  }
+  if (!isRight("es")) { $("es").value = cur.esText; $("es").className = "revealed"; }
+  document.querySelectorAll(".hint").forEach(b => b.disabled = true);
+  $("msg").className = "msg warn";
+  $("msg").textContent = "Fíjate bien, este verbo volverá a salir. Enter para seguir.";
+  $("next").disabled = false;
+  done = true;
+  stats.streak = 0; stats.hint++; retry.push(cur);
+  render();
+}
+
+function render() { $("sOk").textContent = stats.ok; $("sHint").textContent = stats.hint; $("sStreak").textContent = stats.streak; }
+
+for (const id of ["ps", "pp", "es"]) {
+  $(id).addEventListener("input", () => { if ($(id).classList.contains("revealed")) return; check(id); });
+  $(id).addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (!$("next").disabled) $("next").click();
+    else moveOn(id) || $(id).focus();
+  });
+}
+document.querySelectorAll(".hint").forEach(b => b.onclick = () => hint(b.dataset.for));
+$("giveup").onclick = giveUp;
+$("next").onclick = () => { if (done) nextVerb(); else finish(); };
+
+nextVerb();
+</script>
+</body>
+</html>
