@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Verbos irregulares – juego</title>
+<title>Verbos irregulares – el ahorcado</title>
 <style>
   :root {
     --bg: #f6f4ef; --card: #fff; --ink: #1d1d1f; --muted: #6b6b70; --line: #d9d6cf;
-    --ok: #1f9d55; --ok-bg: #e5f6ec; --bad: #c0392b; --accent: #e07a1f; --hint: #8a5cf6;
+    --ok: #1f9d55; --ok-bg: #e5f6ec; --bad: #c0392b; --bad-bg: #fdecea; --accent: #e07a1f; --hint: #8a5cf6;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; background: var(--bg); color: var(--ink); }
@@ -16,20 +16,30 @@
   h1 { font-size: 20px; margin: 0; }
   .stats { display: flex; gap: 14px; font-size: 14px; color: var(--muted); }
   .stats b { color: var(--ink); font-size: 16px; }
-  .card { background: var(--card); border-radius: 18px; padding: 28px 24px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+  .card { position: relative; background: var(--card); border-radius: 18px; padding: 28px 24px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+  .top { display: flex; justify-content: space-between; gap: 12px; }
   .label { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
   .verb { font-size: 48px; font-weight: 800; margin: 4px 0 6px; }
   .pattern { min-height: 22px; font-size: 14px; color: var(--hint); }
+  .gallows { flex: none; text-align: center; }
+  .gallows svg { width: 120px; height: 120px; display: block; }
+  .gallows svg .part { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; fill: none; opacity: 0; transition: opacity .3s; }
+  .gallows svg .part.on { opacity: 1; }
+  .gallows svg .part.last { stroke: var(--bad); }
+  .lives { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .lives b { color: var(--ink); }
   .field { margin-top: 18px; }
   .field label { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
   .field label small { font-weight: 400; color: var(--muted); }
   .row { display: flex; gap: 8px; }
-  input { flex: 1; font-size: 22px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 12px; outline: none; background: #fff; transition: border-color .15s, background .15s; }
+  input { flex: 1; min-width: 0; width: 100%; font-size: 22px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 12px; outline: none; background: #fff; transition: border-color .15s, background .15s; }
   input:focus { border-color: var(--accent); }
   input.ok { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); font-weight: 700; }
-  input.revealed { border-color: var(--bad); background: #fdecea; color: var(--bad); }
+  input.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+  input.revealed { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
   button { font: inherit; cursor: pointer; border: none; border-radius: 12px; padding: 12px 16px; font-size: 16px; font-weight: 600; }
   .hint { background: #efe9fe; color: var(--hint); white-space: nowrap; }
+  .hint .txt { margin-left: 4px; }
   .hint:disabled { opacity: .35; cursor: default; }
   .actions { display: flex; gap: 10px; margin-top: 26px; }
   .next { flex: 1; background: var(--accent); color: #fff; }
@@ -37,22 +47,32 @@
   .giveup { background: #eee; color: var(--muted); }
   .msg { min-height: 24px; margin-top: 14px; font-size: 15px; }
   .msg.good { color: var(--ok); } .msg.warn { color: var(--bad); }
-  input { min-width: 0; width: 100%; }
-  .hint .txt { margin-left: 4px; }
+  .rules { margin-top: 18px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .bump { animation: bump .35s; }
+  @keyframes bump { 50% { transform: scale(1.04); } }
+  .shake { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  .over { position: absolute; inset: 0; border-radius: inherit; background: rgba(255,255,255,.96); display: none;
+          flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; gap: 8px; }
+  .over.show { display: flex; }
+  .over h2 { margin: 0; font-size: 30px; }
+  .over p { margin: 0; font-size: 17px; color: var(--muted); }
+  .over .big { font-size: 56px; font-weight: 800; color: var(--ink); line-height: 1; margin: 6px 0; }
+  .over .record { color: var(--accent); font-weight: 700; }
+  .over button { margin-top: 14px; background: var(--accent); color: #fff; font-size: 18px; padding: 14px 28px; }
   @media (max-width: 480px) {
     main { padding: 14px 10px 32px; }
     header { flex-direction: column; align-items: flex-start; gap: 6px; }
     .stats { width: 100%; justify-content: space-between; }
     .card { padding: 20px 16px; border-radius: 14px; }
-    .verb { font-size: 40px; }
+    .verb { font-size: 38px; }
+    .gallows svg { width: 92px; height: 92px; }
     .field { margin-top: 14px; }
     input { font-size: 20px; padding: 10px 12px; }
     .hint { padding: 10px 12px; }
     .hint .txt { display: none; }
     .actions { margin-top: 20px; }
   }
-  .bump { animation: bump .35s; }
-  @keyframes bump { 50% { transform: scale(1.04); } }
 </style>
 </head>
 <body>
@@ -60,16 +80,35 @@
   <header>
     <h1>Verbos irregulares</h1>
     <div class="stats">
-      <span>Aciertos <b id="sOk">0</b></span>
-      <span>Con pista <b id="sHint">0</b></span>
+      <span>Puntos <b id="sScore">0</b></span>
+      <span>Récord <b id="sBest">0</b></span>
       <span>Racha <b id="sStreak">0</b></span>
     </div>
   </header>
 
   <div class="card" id="card">
-    <div class="label">Infinitive</div>
-    <div class="verb" id="verb">–</div>
-    <div class="pattern" id="pattern"></div>
+    <div class="top">
+      <div>
+        <div class="label">Infinitive</div>
+        <div class="verb" id="verb">–</div>
+        <div class="pattern" id="pattern"></div>
+      </div>
+      <div class="gallows">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <line class="part" x1="10" y1="112" x2="70" y2="112"/>
+          <line class="part" x1="25" y1="112" x2="25" y2="10"/>
+          <line class="part" x1="25" y1="10" x2="82" y2="10"/>
+          <line class="part" x1="82" y1="10" x2="82" y2="26"/>
+          <circle class="part" cx="82" cy="36" r="10"/>
+          <line class="part" x1="82" y1="46" x2="82" y2="76"/>
+          <line class="part" x1="82" y1="54" x2="68" y2="66"/>
+          <line class="part" x1="82" y1="54" x2="96" y2="66"/>
+          <line class="part" x1="82" y1="76" x2="70" y2="96"/>
+          <line class="part" x1="82" y1="76" x2="94" y2="96"/>
+        </svg>
+        <div class="lives">Fallos <b id="steps">0</b>/<span id="max">10</span></div>
+      </div>
+    </div>
 
     <div class="field">
       <label for="ps">Past simple</label>
@@ -80,7 +119,7 @@
       <div class="row"><input id="pp" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="hint" title="Pista" aria-label="Pista" data-for="pp">💡<span class="txt">Pista</span></button></div>
     </div>
     <div class="field">
-      <label for="es">Traducción <small>(opcional)</small></label>
+      <label for="es">Traducción <small>(opcional, sin penalización)</small></label>
       <div class="row"><input id="es" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="hint" title="Pista" aria-label="Pista" data-for="es">💡<span class="txt">Pista</span></button></div>
     </div>
 
@@ -89,6 +128,21 @@
       <button class="giveup" id="giveup">Ver solución</button>
       <button class="next" id="next" disabled>Siguiente ➜</button>
     </div>
+
+    <div class="over" id="over">
+      <h2>¡Ahorcado! 😵</h2>
+      <p>Has conseguido</p>
+      <div class="big" id="finalScore">0</div>
+      <p>puntos con <b id="finalVerbs">0</b> verbos</p>
+      <p class="record" id="finalRecord"></p>
+      <button id="again">Jugar otra vez</button>
+    </div>
+  </div>
+
+  <div class="rules">
+    Cada letra equivocada en inglés, cada 💡 pista y «Ver solución» (2 fallos) dibujan una parte del ahorcado.
+    Con 10 fallos se acaba la partida. Verbo sin fallos: <b>+10</b> · con fallos: <b>+5</b> · traducción correcta: <b>+3</b>.
+    Cada 5 verbos seguidos sin fallos borras una parte del dibujo.
   </div>
 </main>
 
@@ -134,6 +188,9 @@ const DATA = [
     ["Do","Did","Done","hacer"], ["Go","Went","Gone","ir"], ["Lie","Lay","Lain","tumbarse, yacer"], ["Wear","Wore","Worn","llevar puesto / vestir"]]],
 ];
 
+const MAX_STEPS = 10, GIVEUP_COST = 2, CLEAN_FOR_BONUS = 5;
+const PTS_CLEAN = 10, PTS_DIRTY = 5, PTS_ES = 3;
+
 const $ = id => document.getElementById(id);
 const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 
@@ -150,48 +207,106 @@ function spanishOptions(text) {
 }
 
 const VERBS = [];
-DATA.forEach(([pattern, list], pi) => list.forEach(([inf, ps, pp, es]) => VERBS.push({
-  pi, pattern, inf,
-  ps: ps.split("|"), pp: pp.split("|"), esText: es, es: spanishOptions(es),
+DATA.forEach(([pattern, list]) => list.forEach(([inf, ps, pp, es]) => VERBS.push({
+  pattern, inf, ps: ps.split("|"), pp: pp.split("|"), esText: es, es: spanishOptions(es),
 })));
 
-let deck = [], retry = [], cur = null, usedHelp = false, done = false, sinceRetry = 0;
-const stats = { ok: 0, hint: 0, streak: 0 };
+const best = {
+  get() { try { return +localStorage.getItem("verbs-record") || 0; } catch { return 0; } },
+  set(v) { try { localStorage.setItem("verbs-record", v); } catch {} },
+};
+
+let deck = [], retry = [], cur = null, sinceRetry = 0;
+let verbHelp = false, done = false, wrongNow = {};
+const game = { score: 0, verbs: 0, steps: 0, streak: 0, best: best.get(), over: false };
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 function pick() {
-  const pool = VERBS;
   // Los verbos fallados vuelven a salir al cabo de unas cuantas preguntas.
   if (retry.length && sinceRetry >= 3) { sinceRetry = 0; return retry.shift(); }
   sinceRetry++;
-  if (!deck.length) deck = shuffle(pool.slice());
+  if (!deck.length) deck = shuffle(VERBS.slice());
   let v = deck.pop();
   if (cur && v === cur && deck.length) { deck.unshift(v); v = deck.pop(); }
   return v;
 }
 
 function nextVerb() {
-  cur = pick(); usedHelp = false; done = false;
+  if (game.over) return;
+  cur = pick(); verbHelp = false; done = false; wrongNow = {};
   $("verb").textContent = cur.inf;
   $("verb").classList.remove("bump"); void $("verb").offsetWidth; $("verb").classList.add("bump");
   $("pattern").textContent = "";
   for (const id of ["ps", "pp", "es"]) { const i = $(id); i.value = ""; i.className = ""; i.disabled = false; }
   document.querySelectorAll(".hint").forEach(b => b.disabled = false);
-  $("msg").textContent = ""; $("msg").className = "msg";
+  setMsg("", "");
   $("next").disabled = true;
   $("ps").focus();
 }
 
 const answers = id => id === "es" ? cur.es : cur[id].map(norm);
 const isRight = id => answers(id).includes(norm($(id).value));
+const onTrack = id => { const v = norm($(id).value); return answers(id).some(a => a.startsWith(v)); };
+function setMsg(text, cls) { $("msg").textContent = text; $("msg").className = "msg " + cls; }
 
+// ---------- el ahorcado ----------
+function drawGallows() {
+  const parts = document.querySelectorAll(".gallows .part");
+  parts.forEach((p, i) => { p.classList.toggle("on", i < game.steps); p.classList.toggle("last", i === game.steps - 1); });
+  $("steps").textContent = game.steps;
+}
+
+function addSteps(n) {
+  if (game.over) return;
+  verbHelp = true;
+  game.streak = 0;
+  game.steps = Math.min(MAX_STEPS, game.steps + n);
+  drawGallows(); render();
+  const g = document.querySelector(".gallows");
+  g.classList.remove("shake"); void g.offsetWidth; g.classList.add("shake");
+  if (game.steps >= MAX_STEPS) gameOver();
+}
+
+function gameOver() {
+  game.over = true;
+  const isRecord = game.score > game.best;
+  if (isRecord) { game.best = game.score; best.set(game.best); }
+  $("finalScore").textContent = game.score;
+  $("finalVerbs").textContent = game.verbs;
+  $("finalRecord").textContent = isRecord && game.score > 0 ? "🏆 ¡Nuevo récord!" : `Récord: ${game.best} puntos`;
+  for (const id of ["ps", "pp", "es"]) $(id).disabled = true;
+  render();
+  $("over").classList.add("show");
+  $("again").focus();
+}
+
+function newGame() {
+  Object.assign(game, { score: 0, verbs: 0, steps: 0, streak: 0, over: false });
+  retry = []; deck = [];
+  $("over").classList.remove("show");
+  drawGallows(); render(); nextVerb();
+}
+
+// ---------- comprobación ----------
 function check(id) {
-  const ok = isRight(id);
-  $(id).classList.toggle("ok", ok);
-  if (ok) $(id).value = id === "es" ? $(id).value : (cur[id].find(a => norm(a) === norm($(id).value)));
-  $(id).parentElement.querySelector(".hint").disabled = ok;
-  if (ok && id !== "es") moveOn(id);
+  if (game.over || done) return;
+  const input = $(id);
+  if (isRight(id)) {
+    input.className = "ok";
+    if (id !== "es") input.value = cur[id].find(a => norm(a) === norm(input.value));
+    input.parentElement.querySelector(".hint").disabled = true;
+    wrongNow[id] = false;
+    if (id !== "es") moveOn(id);
+  } else {
+    input.className = "";
+    input.parentElement.querySelector(".hint").disabled = false;
+    // Error de tecleo en inglés: cuenta una vez cada vez que se sale del buen camino.
+    if (id !== "es" && !onTrack(id)) {
+      input.className = "bad";
+      if (!wrongNow[id]) { wrongNow[id] = true; addSteps(1); }
+    } else wrongNow[id] = false;
+  }
   update();
 }
 
@@ -202,80 +317,86 @@ function moveOn(id) {
 }
 
 function update() {
-  if (done) return;
+  if (done || game.over) return;
   const eng = isRight("ps") && isRight("pp");
   $("next").disabled = !eng;
-  if (eng) {
-    const es = isRight("es");
-    $("msg").className = "msg good";
-    $("msg").textContent = es ? "¡Perfecto! Pulsa Enter para seguir." :
-      "¡Bien! Si quieres, escribe la traducción. Enter para seguir.";
-  }
+  if (eng) setMsg(isRight("es") ? "¡Perfecto! Pulsa Enter para seguir." :
+    "¡Bien! Si quieres, escribe la traducción (+3). Enter para seguir.", "good");
 }
 
 // Pista: muestra la siguiente letra correcta (y el patrón del verbo).
 function hint(id) {
-  if (isRight(id)) return;
-  if (id !== "es") usedHelp = true; // la traducción es opcional: su pista no penaliza
+  if (game.over || done || isRight(id)) return;
   $("pattern").textContent = "Patrón: " + cur.pattern;
   const target = id === "es" ? cur.esText.split(/[,/]/)[0].replace(/\(se\)/, "").trim() : cur[id][0];
   const typed = $(id).value;
   let n = 0;
   while (n < typed.length && n < target.length && norm(typed[n]) === norm(target[n])) n++;
   $(id).value = target.slice(0, n + 1);
+  wrongNow[id] = false;
   $(id).focus();
+  if (id !== "es") addSteps(1); // la traducción es opcional: su pista no cuenta
   check(id);
 }
 
 function finish() {
-  if (done) return;
+  if (done || game.over) return;
   done = true;
   const es = isRight("es");
-  if (usedHelp) { stats.hint++; stats.streak = 0; retry.push(cur); }
-  else { stats.ok++; stats.streak++; }
+  const pts = (verbHelp ? PTS_DIRTY : PTS_CLEAN) + (es ? PTS_ES : 0);
+  game.score += pts; game.verbs++;
+  let bonus = "";
+  if (verbHelp) retry.push(cur);
+  else {
+    game.streak++;
+    if (game.streak % CLEAN_FOR_BONUS === 0 && game.steps > 0) {
+      game.steps--; drawGallows();
+      bonus = ` 🎉 ¡${CLEAN_FOR_BONUS} seguidos sin fallos! Borras una parte del ahorcado.`;
+    }
+  }
   render();
-  if (es) return nextVerb();
-  // La traducción no cuenta, pero se le enseña antes de pasar al siguiente.
-  $("es").value = cur.esText; $("es").className = "revealed";
+  if (es && !bonus) return nextVerb();
   document.querySelectorAll(".hint").forEach(b => b.disabled = true);
-  $("msg").className = "msg good";
-  $("msg").textContent = "¡Bien! Así se traduce. Enter para seguir.";
+  if (!es) { $("es").value = cur.esText; $("es").className = "revealed"; }
+  setMsg(`+${pts} puntos.${es ? "" : " Así se traduce."}${bonus} Enter para seguir.`, "good");
   $("next").focus();
 }
 
 function giveUp() {
-  if (done) return;
-  usedHelp = true;
+  if (done || game.over) return;
   $("pattern").textContent = "Patrón: " + cur.pattern;
-  for (const id of ["ps", "pp"]) {
-    if (!isRight(id)) { $(id).value = cur[id][0]; $(id).className = "revealed"; }
-  }
+  for (const id of ["ps", "pp"]) if (!isRight(id)) { $(id).value = cur[id][0]; $(id).className = "revealed"; }
   if (!isRight("es")) { $("es").value = cur.esText; $("es").className = "revealed"; }
   document.querySelectorAll(".hint").forEach(b => b.disabled = true);
-  $("msg").className = "msg warn";
-  $("msg").textContent = "Fíjate bien, este verbo volverá a salir. Enter para seguir.";
-  $("next").disabled = false;
   done = true;
-  stats.streak = 0; stats.hint++; retry.push(cur);
-  render();
+  retry.push(cur);
+  setMsg("Fíjate bien, este verbo volverá a salir. Enter para seguir.", "warn");
+  $("next").disabled = false;
+  $("next").focus();
+  addSteps(GIVEUP_COST);
 }
 
-function render() { $("sOk").textContent = stats.ok; $("sHint").textContent = stats.hint; $("sStreak").textContent = stats.streak; }
+function render() {
+  $("sScore").textContent = game.score;
+  $("sBest").textContent = Math.max(game.best, game.score);
+  $("sStreak").textContent = game.streak;
+}
 
 for (const id of ["ps", "pp", "es"]) {
-  $(id).addEventListener("input", () => { if ($(id).classList.contains("revealed")) return; check(id); });
+  $(id).addEventListener("input", () => { if (!$(id).classList.contains("revealed")) check(id); });
   $(id).addEventListener("keydown", e => {
     if (e.key !== "Enter") return;
     e.preventDefault();
     if (!$("next").disabled) $("next").click();
-    else moveOn(id) || $(id).focus();
   });
 }
 document.querySelectorAll(".hint").forEach(b => b.onclick = () => hint(b.dataset.for));
 $("giveup").onclick = giveUp;
 $("next").onclick = () => { if (done) nextVerb(); else finish(); };
+$("again").onclick = newGame;
+$("max").textContent = MAX_STEPS;
 
-nextVerb();
+newGame();
 </script>
 </body>
 </html>
