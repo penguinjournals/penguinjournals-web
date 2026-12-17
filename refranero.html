@@ -182,6 +182,46 @@
 
   button:focus-visible { outline: 3px solid var(--tinta); outline-offset: 4px; }
 
+  /* Interruptor del modo patada */
+  .modo {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 6px;
+    padding: 8px 4px;
+    cursor: pointer;
+    font-size: .98rem;
+    text-align: left;
+    user-select: none;
+  }
+  .modo input {
+    position: absolute;
+    opacity: 0;
+    width: 1px; height: 1px;
+  }
+  .modo .palanca {
+    flex: none;
+    position: relative;
+    width: 52px; height: 28px;
+    border: 2px solid var(--tinta);
+    background: var(--papel-oscuro);
+    box-shadow: 3px 3px 0 var(--tinta);
+    transition: background .15s;
+  }
+  .modo .palanca::after {
+    content: "";
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 20px; height: 20px;
+    background: var(--tinta);
+    transition: transform .18s cubic-bezier(.2,1.6,.4,1);
+  }
+  .modo input:checked + .palanca { background: var(--rojo); }
+  .modo input:checked + .palanca::after { transform: translateX(24px); background: #fff8ea; }
+  .modo input:focus-visible + .palanca { outline: 3px solid var(--tinta); outline-offset: 4px; }
+  .modo strong { color: var(--rojo-oscuro); }
+  .modo small { display: block; color: var(--gris); font-style: italic; font-size: .82rem; }
+
   /* Ingredientes */
   .ingredientes {
     margin: 36px auto 0;
@@ -216,7 +256,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .tarjeta.nuevo, .tarjeta.nuevo .sello { animation: none; }
-    #generar { transition: none; }
+    #generar, .modo .palanca, .modo .palanca::after { transition: none; }
   }
 </style>
 </head>
@@ -239,6 +279,12 @@
   <div class="acciones">
     <button id="generar" type="button">Genérame un refrán</button>
     <button id="copiar" type="button" hidden>Copiar para soltarlo en la cena</button>
+    <label class="modo">
+      <input type="checkbox" id="patada">
+      <span class="palanca" aria-hidden="true"></span>
+      <span>Modo <strong>«patada en los cojones»</strong>
+        <small>La teoría que unifica todo el refranero español.</small></span>
+    </label>
   </div>
 
   <details class="ingredientes" id="ingredientes" hidden>
@@ -380,19 +426,26 @@
   const azar = n => Math.floor(Math.random() * n);
   const elegir = lista => lista[azar(lista.length)];
 
-  let ultimo = "";
+  const PATADA = "patada en los cojones";
+  const SELLOS_PATADA = [
+    "Funciona siempre",
+    "Teoría unificada",
+    "Refrán universal",
+    "Demostrado empíricamente",
+    "Irrefutable"
+  ];
+
+  let actual = null; // { a, b }: índices del refrán en pantalla
   let total = 0;
 
-  function generar() {
-    let a, b;
-    do {
-      a = azar(REFRANES.length);
-      b = azar(REFRANES.length);
-    } while (a === b || `${a}-${b}` === ultimo);
-    ultimo = `${a}-${b}`;
+  const modoPatada = () => $("patada").checked;
 
-    const [inicio] = REFRANES[a];
-    const [, fin] = REFRANES[b];
+  function pintar() {
+    const { a, b } = actual;
+    const patada = modoPatada();
+    let inicio = REFRANES[a][0];
+    if (patada && !inicio.endsWith(",")) inicio += ",";
+    const fin = patada ? PATADA : REFRANES[b][1];
 
     $("refran").innerHTML = "";
     const spanA = document.createElement("span");
@@ -402,30 +455,49 @@
     spanB.textContent = fin + ".";
     $("refran").append(spanA, spanB);
 
-    $("firma").textContent = "— " + elegir(FIRMAS);
-    $("sello").textContent = elegir(SELLOS);
+    $("sello").textContent = elegir(patada ? SELLOS_PATADA : SELLOS);
 
     $("origenA").innerHTML = "";
     $("origenB").innerHTML = "";
     const m1 = document.createElement("mark");
     m1.textContent = REFRANES[a][0];
     $("origenA").append(m1, " " + REFRANES[a][1] + ".");
-    const m2 = document.createElement("mark");
-    m2.textContent = REFRANES[b][1];
-    $("origenB").append(REFRANES[b][0] + " ", m2, ".");
-
-    $("ingredientes").hidden = false;
-    $("copiar").hidden = false;
+    $("origenB").hidden = patada;
+    if (!patada) {
+      const m2 = document.createElement("mark");
+      m2.textContent = REFRANES[b][1];
+      $("origenB").append(REFRANES[b][0] + " ", m2, ".");
+    }
     $("copiar").textContent = "Copiar para soltarlo en la cena";
-    $("contador").textContent = ++total;
-    $("generar").textContent = total === 1 ? "Genérame otro refrán" : elegir([
-      "Genérame otro refrán", "Otro, que este no lo pillo", "Más sabiduría, por favor", "Genérame otro refrán"
-    ]);
 
     const tarjeta = $("tarjeta");
     tarjeta.classList.remove("nuevo");
     void tarjeta.offsetWidth; // reinicia la animación
     tarjeta.classList.add("nuevo");
+  }
+
+  function generar() {
+    let a, b;
+    do {
+      a = azar(REFRANES.length);
+      b = azar(REFRANES.length);
+    } while (a === b || (actual && a === actual.a));
+    actual = { a, b };
+
+    $("firma").textContent = "— " + elegir(FIRMAS);
+    pintar();
+
+    $("ingredientes").hidden = false;
+    $("copiar").hidden = false;
+    $("contador").textContent = ++total;
+    $("generar").textContent = total === 1 ? "Genérame otro refrán" : elegir([
+      "Genérame otro refrán", "Otro, que este no lo pillo", "Más sabiduría, por favor", "Genérame otro refrán"
+    ]);
+  }
+
+  // Al cambiar de modo se reescribe el refrán en pantalla (o se genera el primero)
+  function cambiarModo() {
+    if (actual) pintar(); else generar();
   }
 
   async function copiar() {
@@ -445,6 +517,7 @@
 
   $("generar").addEventListener("click", generar);
   $("copiar").addEventListener("click", copiar);
+  $("patada").addEventListener("change", cambiarModo);
 </script>
 </body>
 </html>
